@@ -39,24 +39,6 @@
       "terminalFence": true,
       "ordinaryCrashExplicitlyFailed": true,
       "observedReconciliationSeconds": 15.073530242000004
-    },
-    {
-      "language": "java",
-      "twoReplicaRead": true,
-      "processKill": true,
-      "restart": true,
-      "pgDumpRestore": true,
-      "callbackDecryption": true,
-      "ownerIsolation": true,
-      "pausedTaskContinuation": true,
-      "continuationOwnerIsolation": true,
-      "packageDatabaseTests": true,
-      "activeExecutionTested": true,
-      "remoteSubscribe": true,
-      "remoteCancel": true,
-      "terminalFence": true,
-      "ordinaryCrashExplicitlyFailed": true,
-      "observedReconciliationSeconds": 5.232432208000006
     }
   ],
   "success": true

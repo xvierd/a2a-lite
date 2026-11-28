@@ -14,7 +14,7 @@ import time
 import urllib.request
 from uuid import uuid4
 
-from run import HTTP, ROOT, message, require, rpc, server, source_state
+from run import BINDINGS, HTTP, ROOT, message, require, rpc, server, source_state
 
 DB_USER = "a2alite_test"
 DB_PASSWORD = "a2alite_local_test_only"  # Only for the disposable localhost container.
@@ -103,13 +103,7 @@ def environment(language, port, database):
     url = base
     if language == "python":
         url = base.replace("postgresql://", "postgresql+asyncpg://", 1)
-    elif language == "java":
-        url = f"jdbc:postgresql://127.0.0.1:{port}/{database}"
-    return {
-        "A2ALITE_INTEROP_POSTGRES_DSN": url,
-        "A2ALITE_POSTGRES_USER": DB_USER,
-        "A2ALITE_POSTGRES_PASSWORD": DB_PASSWORD,
-    }, base
+    return {"A2ALITE_INTEROP_POSTGRES_DSN": url}, base
 
 
 def migrate(language, dsn):
@@ -135,7 +129,7 @@ def migrate(language, dsn):
             capture_output=True,
             timeout=60,
         )
-    # Python/Java fixture constructors explicitly migrate only their disposable database.
+    # The Python fixture migrates its disposable database when it starts.
 
 
 def package_tests(language, env):
@@ -151,24 +145,13 @@ def package_tests(language, env):
             | set(package.glob("tests/test_recovery*.py"))
         )
         command = [python, "-m", "pytest", *[str(path) for path in tests], "-q"]
-    elif language == "typescript":
+    else:
         package = ROOT / "packages/typescript"
         tests = sorted(package.glob("tests/postgres*.test.ts"))
         command = [
             str(package / "node_modules/.bin/vitest"),
             "run",
             *[str(path) for path in tests],
-        ]
-    else:
-        package = ROOT / "packages/java"
-        tests = sorted(package.glob("src/test/java/**/*Postgres*Test.java"))
-        command = [
-            str(package / "gradlew"),
-            "test",
-            "--tests",
-            "*Postgres*",
-            "--rerun-tasks",
-            "--no-daemon",
         ]
     require(tests, f"No PostgreSQL contract tests found for {language}")
     result = subprocess.run(
@@ -419,8 +402,8 @@ def main():
     parser.add_argument(
         "--languages",
         nargs="+",
-        choices=("python", "typescript", "java"),
-        default=["python", "typescript", "java"],
+        choices=BINDINGS,
+        default=list(BINDINGS),
     )
     parser.add_argument(
         "--container",

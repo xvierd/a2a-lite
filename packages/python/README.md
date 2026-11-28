@@ -3,11 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/a2a-lite?label=PyPI&logo=pypi&logoColor=white)](https://pypi.org/project/a2a-lite/)
 [![GitHub](https://img.shields.io/badge/GitHub-a2a--lite-blue?logo=github)](https://github.com/xvierd/a2a-lite)
 
-> **Start by learning A2A, then add deployment guarantees explicitly.** A2A Lite provides a small API over the official [A2A Python SDK](https://github.com/a2aproject/a2a-python), with authenticated runtimes, durable state and opt-in recovery when you need them. See the [deployment guide](https://github.com/xvierd/a2a-lite/blob/main/packages/python/docs/production.md) for supported guarantees and limits.
-
-**Build A2A agents in 8 lines. Add features when you need them.**
-
-Wraps the official [A2A Python SDK](https://github.com/a2aproject/a2a-python) with a simple, decorator-based API for A2A v1.0.
+**A2A Lite is an educational wrapper for learning A2A and building proofs of concept.** It provides a decorator-based API over the official A2A Python SDK. Use the official specification and SDK as the reference for protocol behavior and production integrations. [A2A specification](https://a2a-protocol.org/v1.0.1/specification/) · [Official Python SDK](https://github.com/a2aproject/a2a-python)
 
 > **A2A Lite 1.3.0** speaks A2A protocol 1.0. The package supports `a2a-sdk[http-server]>=1.2.2,<2` and locks SDK 1.3.1 for development.
 >

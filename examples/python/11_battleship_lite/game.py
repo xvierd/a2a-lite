@@ -11,7 +11,7 @@ import random
 
 SIZE = 10
 
-# (name, length) — Spanish display names kept in the UI layer.
+# Each fleet entry contains a ship name and length.
 FLEET: list[tuple[str, int]] = [
     ("carrier", 5),
     ("battleship", 4),

@@ -2,16 +2,8 @@
 node_modules/
 dist/
 build/
-target/
-# Eclipse/Gradle IDE output under packages (not source)
-packages/**/bin/
 *.pyc
 __pycache__/
-.gradle/
-*.class
-*.jar
-# Gradle needs the wrapper jar in the repo for CI
-!**/gradle/wrapper/gradle-wrapper.jar
 *.egg-info/
 .eggs/
 *.whl

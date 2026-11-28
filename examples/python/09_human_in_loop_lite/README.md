@@ -4,6 +4,8 @@
 
 This example demonstrates the two-phase confirmation pattern over the A2A protocol: a skill first returns a `confirmation_required` summary, and only executes when called again with `confirmed=true` - essential for sensitive operations.
 
+The [browser demo](../../../packages/python/examples/live_demos/README.md#human-approval) shows a document review that waits for a human decision and resumes with the same A2A task ID.
+
 ---
 
 ## 📋 Complexity Level: **ADVANCED**

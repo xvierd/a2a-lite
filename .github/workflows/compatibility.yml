@@ -31,11 +31,9 @@ jobs:
       - name: Check published transports
         if: github.event_name == 'pull_request'
         run: python tests/interop/run.py --output reports/interop.json
-      - name: Include the official Java client and independent Python server
+      - name: Include the independent upstream server
         if: github.event_name != 'pull_request'
-        run: |
-          packages/java/gradlew -p tests/interop/official-java installDist --no-daemon
-          python tests/interop/run.py --extended --output reports/interop.json
+        run: python tests/interop/run.py --extended --output reports/interop.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

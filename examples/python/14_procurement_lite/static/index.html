@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GPU capacity negotiation · A2A Lite</title>
+  <link rel="stylesheet" href="/shared/style.css">
+  <link rel="stylesheet" href="/static/procurement.css">
+  <script type="module" src="/static/procurement.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#title">Skip to negotiation</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">⇄</span>A2A Lite</a>
+      <span class="demo-label">Procurement simulation</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <header class="intro">
+      <h1 id="title" tabindex="-1">GPU capacity negotiation</h1>
+      <span class="status" id="phase" data-status="ready">Ready</span>
+    </header>
+
+    <details class="panel brief" id="brief-panel" open>
+      <summary id="brief-title">Buyer brief <span id="model-name"></span></summary>
+      <form id="brief-form" method="post" action="/api/negotiations" aria-labelledby="brief-title">
+        <label for="brief">Requirements for Gemini</label>
+        <textarea id="brief" name="brief" rows="2" maxlength="600" aria-describedby="brief-help" required>We need a GPU capacity block within 48 hours, with 24/7 support. The maximum spend is USD 4,800. Prefer Net 30. Consider prepayment only if it secures delivery and a person approves.</textarea>
+        <div class="brief-actions">
+          <p id="brief-help">Include a USD budget and a delivery deadline.</p>
+          <button class="primary" type="submit">Start negotiation <span aria-hidden="true">→</span></button>
+        </div>
+      </form>
+    </details>
+
+    <dl id="requirements" class="requirements" hidden>
+      <div><dt>Budget</dt><dd id="budget"></dd></div>
+      <div><dt>Delivery</dt><dd id="deadline"></dd></div>
+      <div><dt>Support</dt><dd id="required-support"></dd></div>
+    </dl>
+    <p id="error" class="error" role="alert"></p>
+    <noscript><p class="error">Enable JavaScript to follow the negotiation and respond to approval requests.</p></noscript>
+
+    <div class="pane-switch" role="group" aria-label="Procurement view">
+      <button type="button" data-show="work" aria-pressed="true" aria-controls="work">Negotiation</button>
+      <button type="button" data-show="trace" aria-pressed="false" aria-controls="trace">A2A trace</button>
+    </div>
+
+    <div class="workspace" data-pane="work">
+      <section class="panel work-panel" id="work">
+        <header class="panel-header">
+          <div>
+            <h2>Negotiation</h2>
+            <p>Gemini buyer <span aria-hidden="true">↔</span> Capacity supplier</p>
+          </div>
+          <span class="round-count" id="round-count"></span>
+        </header>
+
+        <ol class="offers" id="offers" role="list" aria-label="Supplier offers and buyer counteroffers"></ol>
+        <div id="outcome" class="procurement-outcome" data-status="ready">
+          <div>
+            <h3 id="outcome-title">Waiting for a buyer brief</h3>
+            <p id="outcome-detail" role="status"></p>
+          </div>
+          <form id="decision-form" method="post" action="/" aria-labelledby="outcome-title" hidden>
+            <button type="submit" class="primary" name="decision" value="approve">Approve prepayment</button>
+            <button type="submit" class="secondary" name="decision" value="decline">Decline</button>
+          </form>
+        </div>
+
+        <dl class="task-strip" id="task-fields" hidden>
+          <div><dt>Task ID</dt><dd><code id="task-id"></code></dd></div>
+          <div><dt>A2A state</dt><dd><code id="task-state"></code></dd></div>
+        </dl>
+      </section>
+
+      <aside class="panel trace-panel" id="trace" aria-labelledby="trace-title">
+        <header class="panel-header">
+          <div><h2 id="trace-title">A2A trace</h2><p>JSON-RPC over HTTP</p></div>
+          <span class="protocol">1.0</span>
+        </header>
+        <div class="agent-links">
+          <a href="/cards/buyer" target="_blank" rel="noopener">Buyer card <span aria-hidden="true">↗</span></a>
+          <a href="/cards/supplier" target="_blank" rel="noopener">Supplier card <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="trace-empty" id="trace-empty">The agent calls and task transitions will appear here.</p>
+        <div id="trace-content">
+          <h3 id="task-calls-title" hidden>Task lifecycle</h3>
+          <ul class="call-list" role="list" id="task-calls" aria-labelledby="task-calls-title"></ul>
+          <h3 id="supplier-calls-title" hidden>Supplier calls</h3>
+          <ul class="call-list" role="list" id="supplier-calls" aria-labelledby="supplier-calls-title"></ul>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <template id="offer-template">
+    <li class="quote">
+      <div class="quote-terms">
+        <div class="quote-header">
+          <span class="quote-index" data-number></span>
+          <strong data-price></strong>
+          <span class="quote-name" data-title></span>
+        </div>
+        <p class="terms" data-terms></p>
+      </div>
+      <div class="quote-response">
+        <p><strong class="verdict" data-verdict></strong> <span data-reason></span></p>
+        <p class="counteroffer" data-counter hidden><strong>Gemini counteroffer</strong> <span></span></p>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

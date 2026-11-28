@@ -1,8 +1,8 @@
 <p align="center">
   <h1 align="center">A2A Lite</h1>
   <p align="center">
-    <strong>The simplest way to build agents for Google's A2A Protocol.</strong><br>
-    Python · TypeScript · Java
+    <strong>An educational wrapper for learning A2A and building proofs of concept.</strong><br>
+    Python · TypeScript
   </p>
   <p align="center">
     <a href="https://pypi.org/project/a2a-lite/"><img src="https://img.shields.io/pypi/v/a2a-lite?label=PyPI&logo=pypi&logoColor=white" alt="PyPI"></a>
@@ -19,15 +19,13 @@
   </p>
 </p>
 
-> **Learn with a small agent, then add explicit operational guarantees.** The default learning profile needs no database. Authenticated and durable profiles add verified identity, managed lifecycle and persistent tasks as the application grows. Deployment limits and recovery behavior are documented in [OPERATIONS.md](OPERATIONS.md); production suitability depends on the workload and the qualification gates you run.
+A2A Lite provides a decorator-based API for experiments with **A2A 1.0** using the official Python and TypeScript SDKs. A2A originated at Google and is now hosted by the Linux Foundation. Use the official specification and SDKs as the reference for protocol behavior and production integrations. [A2A project](https://a2a-protocol.org/) · [A2A 1.0.1 specification](https://a2a-protocol.org/v1.0.1/specification/) · [Python SDK](https://github.com/a2aproject/a2a-python) · [TypeScript SDK](https://github.com/a2aproject/a2a-js)
 
----
+The learning profile runs locally. The authenticated and durable profiles let you explore verified identity, managed lifecycle, and persistent tasks. Supported features, deployment limits, and recovery behavior are documented in the project guides. [Feature matrix](#feature-matrix) · [Operations guide](OPERATIONS.md)
 
-A2A Lite wraps the official A2A SDKs ([Python](https://github.com/a2aproject/a2a-python), [TypeScript](https://github.com/a2aproject/a2a-js), [Java](https://github.com/a2aproject/a2a-java)) to give you a decorator-based API for **A2A protocol v1.0** with minimal boilerplate. Supported features and transport limitations are listed in the [feature matrix](#feature-matrix).
+> **A2A Lite 1.3.0** adds task pagination, structured streaming events and task resubscription. Lite clients use the JSON-RPC interface and tenant selected from the agent card. Python and TypeScript servers also expose HTTP+JSON. [Migration guide](MIGRATION.md) · [1.3.0 qualification](tests/evidence/2026-11-20-1.3.0/README.md)
 
-> **A2A Lite 1.3.0** adds task pagination, structured streaming events and task resubscription. Lite clients use the JSON-RPC interface and tenant selected from the agent card. Python and TypeScript servers also expose HTTP+JSON. Java is available from source. [Migration guide](MIGRATION.md) · [1.3.0 qualification](tests/evidence/2026-11-20-1.3.0/README.md)
-
-> The SDK baseline is `a2a-sdk 1.3.1`, `@a2a-js/sdk 1.3.0` and `a2a-java-sdk 1.5.1.Final`. Agent cards and `A2A-Version` use `1.0`. [A2A specification 1.0.1](https://a2a-protocol.org/v1.0.1/specification/)
+> The SDK baseline is `a2a-sdk 1.3.1` and `@a2a-js/sdk 1.3.0`. Agent cards and `A2A-Version` use `1.0`.
 
 ## Why A2A Lite?
 
@@ -57,22 +55,12 @@ uv add a2a-lite
 npm install a2a-lite
 ```
 
-### Java (Gradle)
-
-Java 1.3.0 is distributed from this source tree. Run the [local composite-build examples](examples/java/README.md) now. The coordinate below identifies this source version; see the [Java installation guide](packages/java/README.md#installation) for required Maven BOM imports.
-```groovy
-dependencies {
-    implementation 'io.github.xvierd:a2a-lite:1.3.0'
-    implementation 'io.javalin:javalin:7.2.3'   // HTTP server, Java 17+
-}
-```
-
 ---
 
 ## Quick Start
 
 <table>
-<tr><th>Python</th><th>TypeScript</th><th>Java</th></tr>
+<tr><th>Python</th><th>TypeScript</th></tr>
 <tr>
 <td>
 
@@ -110,29 +98,13 @@ agent.run(); // http://localhost:8787
 ```
 
 </td>
-<td>
-
-```java
-var agent = Agent.builder()
-    .name("Greeter")
-    .description("Greets people")
-    .build();
-
-agent.skill("greet", params ->
-    "Hello, " + params.get("name") + "!"
-);
-
-agent.run(); // http://localhost:8787
-```
-
-</td>
 </tr>
 </table>
 
 The agent now exposes an A2A v1.0 card and these endpoints:
 
 - `POST /` — JSON-RPC `SendMessage`, `SendStreamingMessage`, task lifecycle and push-notification configuration methods
-- REST (HTTP+JSON) endpoints — Python and TypeScript (Java: planned)
+- REST (HTTP+JSON) endpoints — Python and TypeScript
 - gRPC — Python experimental (`a2a-lite[grpc]`, `agent.run_grpc()`); not enabled by default with `agent.run()`
 - `GET /.well-known/agent-card.json` — Agent card listing registered skills
 
@@ -312,18 +284,6 @@ const card = await discoverAgent('http://localhost:8787');
 console.log(card.skills);
 ```
 
-**Java:**
-```java
-TaskHandle handle = agent.delegateWithHandle("data", "fetch", Map.of("query", "hello"));
-System.out.println(handle.getTaskId());
-
-Object status = handle.getStatus();  // poll task lifecycle
-handle.cancel();                     // cancel if needed
-
-AgentCardInfo card = network.discoverAgent("http://localhost:8787");
-System.out.println(card.getSkills());
-```
-
 #### Client-Side SSE Streaming
 
 Consume a remote streaming agent's response chunk by chunk:
@@ -342,20 +302,12 @@ for await (const chunk of await agent.delegate('story', 'tellStory', { topic: 'd
 }
 ```
 
-**Java:**
-```java
-try (var stream = agent.streamDelegate("story", "tell_story", Map.of("topic", "dragons"))) {
-    for (Object chunk : stream) System.out.print(chunk);
-}
-```
-
 #### Per-Task Push Notifications
 
 Register a public HTTPS webhook for an authenticated task. Callbacks carry standard A2A events and require a real task ID; anonymous registration is rejected. See [migration requirements](MIGRATION.md#10x--110).
 
 **Python:** `await handle.subscribe("https://my-app.com/webhook")`
 **TypeScript:** `await handle.subscribe('https://my-app.com/webhook')`
-**Java:** `handle.subscribe("https://my-app.com/webhook")`
 
 ### LLM Integration — OpenAI, Anthropic, Ollama, Bedrock
 
@@ -482,7 +434,7 @@ tools = agent.get_tool_schemas(format="anthropic")
 Every language ships an in-process `AgentTestClient` — no HTTP server needed.
 
 <table>
-<tr><th>Python</th><th>TypeScript</th><th>Java</th></tr>
+<tr><th>Python</th><th>TypeScript</th></tr>
 <tr>
 <td>
 
@@ -527,22 +479,6 @@ const card = client.getAgentCard();
 ```
 
 </td>
-<td>
-
-```java
-var client = new AgentTestClient(agent);
-
-var result = client.call("greet", Map.of("name", "World"));
-assertThat(result.getData()).isEqualTo("Hello, World!");
-
-// No params
-var result2 = client.call("ping");
-
-// Inspect
-List<String> skills = client.listSkills();
-```
-
-</td>
 </tr>
 </table>
 
@@ -570,14 +506,14 @@ TypeScript (`npx a2a-lite`): `init`, `inspect`, `info`, `test`, `discover`, `doc
 
 ## A2A v1.0
 
-Since a2a-lite 1.0.0, all three packages serve **A2A protocol v1.0** on the official 1.x SDKs:
+Since a2a-lite 1.0.0, both packages serve **A2A protocol v1.0** on the official 1.x SDKs:
 
-- **JSON-RPC transport** — Python, TypeScript, Java.
-- **REST (HTTP+JSON) transport** — Python and TypeScript; Java currently serves and advertises only JSON-RPC.
-- **gRPC transport** — Python **experimental** (`pip install 'a2a-lite[grpc]'`, `agent.run_grpc()`); TypeScript/Java planned.
-- **SSE streaming and task lifecycle** — Python, TypeScript and the standalone Java Javalin server use official SDK handlers for streaming, task reads and cancellation.
-- **Per-task push notifications** (`TaskPushNotificationConfig`) and **`securitySchemes` in the agent card** — all three languages.
-- **Signed Agent Cards** — TypeScript (experimental, `signAgentCard` / `verifyAgentCard`); Python/Java planned.
+- **JSON-RPC transport** — Python and TypeScript.
+- **REST (HTTP+JSON) transport** — Python and TypeScript.
+- **gRPC transport** — Python **experimental** (`pip install 'a2a-lite[grpc]'`, `agent.run_grpc()`); TypeScript planned.
+- **SSE streaming and task lifecycle** — Python and TypeScript use official SDK handlers for streaming, task reads and cancellation.
+- **Per-task push notifications** (`TaskPushNotificationConfig`) and **`securitySchemes` in the agent card** — both languages.
+- **Signed Agent Cards** — TypeScript (experimental, `signAgentCard` / `verifyAgentCard`); Python planned.
 - Agent card served at **`/.well-known/agent-card.json`** (the old `agent.json` path is gone).
 - **No v0.3 compatibility** — lite clients detect 0.3 cards and fail with a clear error.
 
@@ -587,52 +523,52 @@ Migrating from an earlier release? Basic skill registration is unchanged; review
 
 ## Feature Matrix
 
-| Feature | Python | TypeScript | Java |
-|---|:---:|:---:|:---:|
-| **Protocol (A2A v1.0)** | | | |
-| A2A protocol v1.0 | ✅ | ✅ | ✅ |
-| JSON-RPC client and server | ✅ | ✅ | ✅ |
-| HTTP+JSON server | ✅ | ✅ | 🔜 planned¹ |
-| gRPC server | ✅ experimental² | 🔜 planned | 🔜 planned |
-| `securitySchemes` in agent card | ✅ | ✅ | ✅ |
-| Signed Agent Cards | 🔜 planned | ✅ experimental | 🔜 planned |
-| Owner-scoped `ListTasks` | ✅ | ✅ | ✅ |
-| Authorized tenant scopes | ✅ | ✅ | ✅ |
-| v0.3 compatibility | ❌ | ❌ | ❌ |
-| **Lite API** | | | |
-| Basic skills | ✅ | ✅ | ✅ |
-| Auto JSON schemas | ✅ Pydantic | ⚠️ Manual | ⚠️ Manual |
-| Streaming (`yield`) | ✅ | ✅ | ✅ standalone and SDK |
-| Middleware | ✅ | ✅ | ✅ |
-| File handling (`FilePart`) | ✅ | ✅ | ✅ |
-| Structured data (`DataPart`) | ✅ | ✅ | ✅ |
-| Rich outputs (`Artifact`) | ✅ | ✅ | ✅ |
-| Task tracking (`TaskContext`) | ✅ | ✅ | ✅ |
-| API Key auth | ✅ | ✅ | ✅ |
-| Bearer / JWT auth | ✅ | ✅ | ✅ |
-| OAuth2 auth | ✅ | ✅ | ✅ |
-| Composite auth | ✅ | ✅ | ✅ |
-| AgentNetwork + `delegate()` | ✅ | ✅ | ✅ |
-| LLM skills (OpenAI) | ✅ | ✅ | ✅ |
-| LLM skills (Anthropic) | ✅ | ✅ | ✅ |
-| LLM skills (Ollama) | ✅ | ✅ | ✅ |
-| LLM skills (AWS Bedrock) | ✅ | ✅ | ✅ |
-| MCP client | ✅ | ✅ | — |
-| Router (multi-agent) | ✅ | ✅ | ✅ |
-| `get_tool_schemas()` | ✅ | ✅ | ✅ |
-| Structured errors | ✅ | ✅ | ✅ |
-| In-process TestClient | ✅ | ✅ | ✅ |
-| CLI tools | ✅ full | ✅ (no create/serve) | — |
-| Multi-agent URL discovery (`discover`) | ✅ CLI (explicit URLs) | ✅ CLI (explicit URLs) | — |
-| CORS control | ✅ | ✅ | ✅ (Javalin) |
-| TaskHandle (remote task tracking) | ✅ | ✅ | ✅ |
-| Agent card discovery | ✅ | ✅ | ✅ |
-| `get/cancel` remote tasks | ✅ | ✅ | ✅ |
-| Client-side SSE streaming | ✅ | ✅ | ✅ |
-| Per-task push notifications | ✅ | ✅ | ✅ |
-| Managed start/stop and health probes | ✅ | ✅ | ✅ |
-| PostgreSQL protocol persistence | ✅ | ✅ | ✅ |
-| Durable callback outbox | ✅ | ✅ | ✅ |
+| Feature | Python | TypeScript |
+|---|:---:|:---:|
+| **Protocol (A2A v1.0)** | | |
+| A2A protocol v1.0 | ✅ | ✅ |
+| JSON-RPC client and server | ✅ | ✅ |
+| HTTP+JSON server | ✅ | ✅ |
+| gRPC server | ✅ experimental¹ | 🔜 planned |
+| `securitySchemes` in agent card | ✅ | ✅ |
+| Signed Agent Cards | 🔜 planned | ✅ experimental |
+| Owner-scoped `ListTasks` | ✅ | ✅ |
+| Authorized tenant scopes | ✅ | ✅ |
+| v0.3 compatibility | ❌ | ❌ |
+| **Lite API** | | |
+| Basic skills | ✅ | ✅ |
+| Auto JSON schemas | ✅ Pydantic | ⚠️ Manual |
+| Streaming (`yield`) | ✅ | ✅ |
+| Middleware | ✅ | ✅ |
+| File handling (`FilePart`) | ✅ | ✅ |
+| Structured data (`DataPart`) | ✅ | ✅ |
+| Rich outputs (`Artifact`) | ✅ | ✅ |
+| Task tracking (`TaskContext`) | ✅ | ✅ |
+| API Key auth | ✅ | ✅ |
+| Bearer / JWT auth | ✅ | ✅ |
+| OAuth2 auth | ✅ | ✅ |
+| Composite auth | ✅ | ✅ |
+| AgentNetwork + `delegate()` | ✅ | ✅ |
+| LLM skills (OpenAI) | ✅ | ✅ |
+| LLM skills (Anthropic) | ✅ | ✅ |
+| LLM skills (Ollama) | ✅ | ✅ |
+| LLM skills (AWS Bedrock) | ✅ | ✅ |
+| MCP client | ✅ | ✅ |
+| Router (multi-agent) | ✅ | ✅ |
+| `get_tool_schemas()` | ✅ | ✅ |
+| Structured errors | ✅ | ✅ |
+| In-process TestClient | ✅ | ✅ |
+| CLI tools | ✅ full | ✅ (no create/serve) |
+| Multi-agent URL discovery (`discover`) | ✅ CLI (explicit URLs) | ✅ CLI (explicit URLs) |
+| CORS control | ✅ | ✅ |
+| TaskHandle (remote task tracking) | ✅ | ✅ |
+| Agent card discovery | ✅ | ✅ |
+| `get/cancel` remote tasks | ✅ | ✅ |
+| Client-side SSE streaming | ✅ | ✅ |
+| Per-task push notifications | ✅ | ✅ |
+| Managed start/stop and health probes | ✅ | ✅ |
+| PostgreSQL protocol persistence | ✅ | ✅ |
+| Durable callback outbox | ✅ | ✅ |
 
 These entries describe available APIs, not a certification or a throughput guarantee.
 See the [operator guide](OPERATIONS.md) and [reproducible interoperability and failure gates](tests/interop/README.md)
@@ -641,9 +577,7 @@ receivers must deduplicate. With durable execution coordination enabled, an inte
 
 > **Note on v0.3:** a2a-lite 1.0 does not interoperate with A2A 0.3 agents (explicit decision — no compatibility mode). Lite clients detect 0.3 agent cards and fail with a clear error. See [MIGRATION.md](MIGRATION.md).
 >
-> ¹ **Java REST:** planned. The Javalin adapter serves JSON-RPC on `POST /`; its agent card advertises only this implemented transport.
->
-> ² **Python gRPC:** opt-in extra (`a2a-lite[grpc]`). `agent.build_grpc_server()` / `agent.run_grpc()` serve A2A over gRPC (standalone; pair with `agent.run()` if you also need HTTP). Not on by default with `agent.run()`.
+> ¹ **Python gRPC:** opt-in extra (`a2a-lite[grpc]`). `agent.build_grpc_server()` / `agent.run_grpc()` serve A2A over gRPC (standalone; pair with `agent.run()` if you also need HTTP). Not on by default with `agent.run()`.
 
 ---
 
@@ -688,7 +622,7 @@ Docs: [`examples/python/11_battleship_lite/README.md`](examples/python/11_battle
 
 ### Google SDK vs A2A Lite — side-by-side comparison
 
-The [`examples/`](examples/) directory compares Python SDK examples and manual Java protocol implementations with A2A Lite. It also includes human approval, application storage, the progressive durable path and the [battleship showcase](examples/python/11_battleship_lite/). The guides identify simulations, provider requirements and each demo’s limits; see [examples/README.md](examples/README.md).
+The [`examples/`](examples/) directory compares examples from the official Python SDK with A2A Lite. It also includes human approval, application storage, the progressive durable path and the [battleship showcase](examples/python/11_battleship_lite/). The guides identify simulations, provider requirements and each demo’s limits; see [examples/README.md](examples/README.md).
 
 ### Python
 
@@ -718,7 +652,7 @@ The [`examples/`](examples/) directory compares Python SDK examples and manual J
 | [20_streaming_negotiation.py](packages/python/examples/20_streaming_negotiation.py) | Streaming negotiation |
 | [**11_battleship_lite/**](examples/python/11_battleship_lite/) | **Showcase:** playable battleship UI + multi-agent arena (A2A) |
 
-TypeScript and Java have their own example sets: [`packages/typescript/examples/`](packages/typescript/examples/) and [`packages/java/examples/`](packages/java/examples/). The battleship showcase is Python-only (uses a2a-lite over real A2A).
+The TypeScript examples are in [`packages/typescript/examples/`](packages/typescript/examples/). The battleship showcase is Python-only (uses a2a-lite over real A2A).
 
 ---
 
@@ -728,7 +662,6 @@ TypeScript and Java have their own example sets: [`packages/typescript/examples/
 |----------|---------|--------|
 | Python | [`packages/python`](packages/python) | [packages/python/README.md](packages/python/README.md) |
 | TypeScript | [`packages/typescript`](packages/typescript) | [packages/typescript/README.md](packages/typescript/README.md) |
-| Java | [`packages/java`](packages/java) | [packages/java/README.md](packages/java/README.md) |
 
 ---
 

@@ -16,8 +16,8 @@ State lives in process memory (one game per agent instance) — fine for a
 demo; no task_store needed.
 
 Config via env vars (so two instances can run side by side):
-    BATTLESHIP_NAME       agent display name     (default "Capitán A2A")
-    BATTLESHIP_STRATEGY   "hunter" | "random"    (default "hunter")
+    BATTLESHIP_NAME       agent display name     (default "Captain A2A")
+    BATTLESHIP_STRATEGY   "hunter" | "random" | "gemini" (default "hunter")
     BATTLESHIP_PORT       listen port            (default 8790)
 
 The same server also serves the web UI (static/index.html) on GET /.
@@ -28,12 +28,12 @@ then calls `uvicorn.run()` manually. All A2A traffic is untouched.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import random
 from pathlib import Path
 
 from a2a_lite import Agent
-
 from game import Board
 from strategy import make_strategy
 
@@ -45,7 +45,7 @@ class BattleshipAgent:
 
     def __init__(
         self,
-        name: str = "Capitán A2A",
+        name: str = "Captain A2A",
         strategy: str = "hunter",
         seed: int | None = None,
         url: str | None = None,
@@ -54,6 +54,7 @@ class BattleshipAgent:
         self.strategy_name = strategy
         self._rng = random.Random(seed)
         self._strategy = make_strategy(strategy, self._rng)
+        self._action_lock = asyncio.Lock()
         self.board = Board(self._rng)
         self.my_shots = 0
 
@@ -74,28 +75,33 @@ class BattleshipAgent:
         @agent.skill("new_game")
         async def new_game() -> dict:
             """Reset the board with a fresh random fleet and clear strategy memory."""
-            self.board = Board(self._rng)
-            self._strategy = make_strategy(self.strategy_name, self._rng)
-            self.my_shots = 0
-            return {"ok": True, "ships": len(self.board.ships)}
+            async with self._action_lock:
+                strategy = make_strategy(self.strategy_name, self._rng)
+                self.board = Board(self._rng)
+                self._strategy = strategy
+                self.my_shots = 0
+                return {"ok": True, "ships": len(self.board.ships)}
 
         @agent.skill("receive_shot")
         async def receive_shot(row: int, col: int) -> dict:
             """An opponent shot hits THIS agent's board at (row, col)."""
-            return self.board.receive_shot(row, col)
+            async with self._action_lock:
+                return self.board.receive_shot(row, col)
 
         @agent.skill("next_shot")
         async def next_shot() -> dict:
             """Pick this agent's next firing coordinate using its strategy."""
-            r, c = self._strategy.next_shot()
-            return {"row": r, "col": c}
+            async with self._action_lock:
+                return await self._strategy.plan_shot()
 
         @agent.skill("report_shot_result")
         async def report_shot_result(row: int, col: int, result: str, ship: str = "") -> dict:
             """The referee (arena/UI) reports the outcome of this agent's shot."""
-            self.my_shots += 1
-            self._strategy.record_result(row, col, result, ship or None)
-            return {"ok": True}
+            async with self._action_lock:
+                if (row, col) not in self._strategy.shots:
+                    self._strategy.record_result(row, col, result, ship or None)
+                    self.my_shots += 1
+                return {"ok": True}
 
         @agent.skill("status")
         async def status() -> dict:
@@ -140,10 +146,13 @@ def with_ui(app, static_dir: Path = STATIC_DIR):
 def build_agent_from_env() -> BattleshipAgent:
     """Create a BattleshipAgent configured by environment variables."""
     port = int(os.environ.get("BATTLESHIP_PORT", "8790"))
+    strategy = os.environ.get("BATTLESHIP_STRATEGY", "hunter")
+    name = "Captain Gemini" if strategy == "gemini" else "Captain A2A"
+    display_host = "127.0.0.1" if strategy == "gemini" else "localhost"
     return BattleshipAgent(
-        name=os.environ.get("BATTLESHIP_NAME", "Capitán A2A"),
-        strategy=os.environ.get("BATTLESHIP_STRATEGY", "hunter"),
-        url=f"http://localhost:{port}",
+        name=os.environ.get("BATTLESHIP_NAME", name),
+        strategy=strategy,
+        url=f"http://{display_host}:{port}",
     )
 
 
@@ -151,16 +160,20 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.environ.get("BATTLESHIP_PORT", "8790"))
-    bs = build_agent_from_env()
+    try:
+        bs = build_agent_from_env()
+    except (RuntimeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
 
     print("=" * 60)
     print("Battleship Agent - A2A Lite")
     print("=" * 60)
     print(f"Agent:    {bs.name} (strategy: {bs.strategy_name})")
-    print(f"UI:       http://localhost:{port}/")
-    print(f"Card:     http://localhost:{port}/.well-known/agent-card.json")
+    print(f"UI:       {bs.agent.url}/")
+    print(f"Card:     {bs.agent.url}/.well-known/agent-card.json")
     print("=" * 60)
 
     # agent.run() cannot serve extra routes, so we build the app manually
     # and wrap it to serve the UI on GET /. A2A traffic is untouched.
-    uvicorn.run(with_ui(bs.get_app()), host="0.0.0.0", port=port, log_level="info")
+    host = "127.0.0.1" if bs.strategy_name == "gemini" else "0.0.0.0"
+    uvicorn.run(with_ui(bs.get_app()), host=host, port=port, log_level="info")

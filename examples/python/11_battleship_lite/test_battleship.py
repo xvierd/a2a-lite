@@ -11,19 +11,21 @@ Run from the repo root with the package venv:
     packages/python/.venv/bin/python -m pytest examples/python/11_battleship_lite -q
 """
 
+import asyncio
 import random
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from a2a_lite import AgentTestClient  # noqa: E402
-
+from a2a_lite import AgentTestClient, AsyncAgentTestClient  # noqa: E402
 from agent import BattleshipAgent  # noqa: E402
-from arena import ArenaEngine  # noqa: E402
+from arena import ArenaEngine, ArenaManager, build_spectator_app  # noqa: E402
 from game import FLEET, Board  # noqa: E402
+from gemini_strategy import GeminiStrategy  # noqa: E402
 from strategy import HunterStrategy, RandomStrategy  # noqa: E402
 
 
@@ -205,6 +207,83 @@ def test_agent_card_lists_skills(client):
     assert card["supportedInterfaces"][0]["protocolVersion"] == "1.0"
 
 
+@pytest.mark.asyncio
+async def test_gemini_reuses_pending_move_and_sees_only_reported_outcomes(monkeypatch):
+    views = []
+
+    async def choose_cell(strategy, view):
+        views.append(view)
+        await asyncio.sleep(0)
+        if len(views) == 2:
+            return views[0]["candidates"][0]
+        if len(views) == 3:
+            raise TimeoutError
+        return view["candidates"][0]
+
+    monkeypatch.setattr(GeminiStrategy, "from_env", classmethod(lambda cls, rng: cls(rng, "test-key")))
+    monkeypatch.setattr(GeminiStrategy, "_ask_gemini", choose_cell)
+    agent = BattleshipAgent(strategy="gemini", seed=7)
+    async with AsyncAgentTestClient(agent.agent) as client:
+        await client.call("new_game")
+        moves = await asyncio.gather(client.call("next_shot"), client.call("next_shot"))
+        initial = moves[0].data
+        assert moves[1].data == initial and initial["source"] == "gemini"
+        assert initial["decision"]["model"] == "gemini-3.5-flash-lite"
+        first_row, first_col = initial["row"], initial["col"]
+        empty = {"board": ["." * 10] * 10, "ship_lengths": [5, 4, 3, 3, 2]}
+        assert views == [{**empty, "candidates": views[0]["candidates"]}]
+        assert (first_row, first_col) == views[0]["candidates"][0]
+        assert initial["decision"]["candidates"] == [list(cell) for cell in views[0]["candidates"]]
+
+        for _ in range(2):
+            await client.call("report_shot_result", row=first_row, col=first_col, result="hit", ship="destroyer")
+        assert (await client.call("status")).data["my_shots"] == 1
+        next_move = (await client.call("next_shot")).data
+        assert next_move["source"] == "hunter"
+        assert next_move["decision"]["fallback_reason"] == "outside_candidates"
+        row, col = next_move["row"], next_move["col"]
+        assert abs(row - first_row) + abs(col - first_col) == 1
+        assert views[-1]["board"][first_row][first_col] == "X"
+
+        await client.call("report_shot_result", row=row, col=col, result="sunk", ship="destroyer")
+        fallback = (await client.call("next_shot")).data
+        assert fallback["source"] == "hunter"
+        assert (fallback["row"], fallback["col"]) not in {(first_row, first_col), (row, col)}
+        assert views[-1]["board"][first_row][first_col] == views[-1]["board"][row][col] == "#"
+        assert views[-1]["ship_lengths"] == [5, 4, 3, 3]
+
+        await client.call("new_game")
+        reset = (await client.call("next_shot")).data
+        assert reset["source"] == "gemini"
+        assert views[-1] == {**empty, "candidates": views[-1]["candidates"]}
+
+
+def test_gemini_ranks_openings_and_only_extends_a_compatible_ship():
+    openings = [
+        GeminiStrategy(random.Random(seed), "test-key")._visible_board()["candidates"][0]
+        for seed in range(8)
+    ]
+    assert len(set(openings)) > 1
+    assert all(0 < row < 9 and 0 < col < 9 for row, col in openings)
+
+    strategy = GeminiStrategy(random.Random(0), "test-key")
+    strategy.record_result(4, 3, "miss")
+    strategy.record_result(4, 4, "hit", "cruiser")
+    strategy.record_result(4, 5, "hit", "cruiser")
+    assert strategy._visible_board()["candidates"] == [(4, 6)]
+
+
+@pytest.mark.asyncio
+async def test_gemini_rejects_untried_cell_outside_the_shortlist(monkeypatch):
+    async def choose_corner(strategy, view):
+        assert (0, 0) not in view["candidates"]
+        return 0, 0
+
+    monkeypatch.setattr(GeminiStrategy, "_ask_gemini", choose_corner)
+    strategy = GeminiStrategy(random.Random(0), "test-key")
+    assert (await strategy.plan_shot())["source"] == "hunter"
+
+
 # ----------------------------------------------------------------------
 # ArenaEngine with in-process stubs (no HTTP)
 # ----------------------------------------------------------------------
@@ -253,3 +332,103 @@ async def test_arena_engine_full_match_with_stubs():
     loser_board = state["boards"][loser]
     hits = sum(cell in ("hit", "sunk") for row in loser_board for cell in row)
     assert hits == sum(length for _, length in FLEET)
+    assert state["scores"][state["winner"]] == {"hits": hits, "sunk": len(FLEET)}
+
+
+@pytest.mark.asyncio
+async def test_arena_can_win_on_the_last_cell_of_a_board():
+    boards = {name: Board(place_random=False) for name in ("A", "B")}
+    for board in boards.values():
+        board.add_ship("destroyer", [(9, 8), (9, 9)])
+    shots = {"A": 0, "B": 0}
+
+    async def call(player, skill, params):
+        if skill == "next_shot":
+            row, col = divmod(shots[player], 10)
+            return {"row": row, "col": col}
+        if skill == "receive_shot":
+            return boards[player].receive_shot(params["row"], params["col"])
+        if skill == "report_shot_result":
+            shots[player] += 1
+        return {"ok": True}
+
+    state = await ArenaEngine(call, max_turns=500).play()
+
+    assert state["max_turns"] == 200
+    assert shots == {"A": 100, "B": 99}
+    assert state["turn"] == 199 and state["winner"] == "A"
+    assert state["scores"] == {"A": {"hits": 2, "sunk": 1}, "B": {"hits": 1, "sunk": 0}}
+    assert len(state["trace"]) == 2 + 3 * state["turn"]
+
+
+@pytest.mark.asyncio
+async def test_spectator_starts_and_restarts_matches():
+    players = {"A": StubPlayer(seed=1), "B": StubPlayer(seed=2)}
+    second_start = asyncio.Event()
+    resets = 0
+
+    async def call(player, skill, params):
+        nonlocal resets
+        if player == "A" and skill == "new_game":
+            resets += 1
+            if resets == 2:
+                second_start.set()
+        return await players[player](skill, params)
+
+    engine = ArenaEngine(call, max_turns=2)
+    manager = ArenaManager(engine)
+    app = build_spectator_app(manager, Path(__file__).with_name("static"))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://arena") as client,
+    ):
+        assert (await client.get("/")).status_code == 200
+        initial = (await client.get("/arena/state")).json()
+        assert initial["turn"] == initial["max_turns"] == 2
+        trace = initial["trace"]
+        assert [(entry["turn"], entry["player"], entry["skill"]) for entry in trace[:5]] == [
+            (0, "A", "new_game"),
+            (0, "B", "new_game"),
+            (1, "A", "next_shot"),
+            (1, "B", "receive_shot"),
+            (1, "A", "report_shot_result"),
+        ]
+        assert trace[3]["params"] == trace[2]["result"]
+        assert trace[4]["params"]["result"] == trace[3]["result"]["result"]
+        assert all(entry["status"] == "ok" and entry["duration_ms"] >= 0 for entry in trace)
+        assert (await client.post("/arena/new")).json() == {"ok": True}
+        await asyncio.wait_for(second_start.wait(), timeout=2)
+        restarted = (await client.get("/arena/state")).json()
+        assert restarted["turn"] == 2
+        assert restarted["match_id"] != initial["match_id"]
+        assert restarted["trace"][0]["id"] == 1
+
+
+@pytest.mark.asyncio
+async def test_arena_traces_pending_call_and_failure():
+    called = asyncio.Event()
+    fail = asyncio.Event()
+
+    async def call(player, skill, params):
+        if skill == "next_shot":
+            called.set()
+            await fail.wait()
+            raise TimeoutError("provider diagnostic")
+        return {"ok": True}
+
+    engine = ArenaEngine(call)
+    match = asyncio.create_task(engine.play())
+    try:
+        await asyncio.wait_for(called.wait(), timeout=2)
+        pending = engine.snapshot()["trace"][-1]
+        assert pending["skill"] == "next_shot" and pending["status"] == "pending"
+        fail.set()
+        with pytest.raises(TimeoutError):
+            await match
+        assert engine.snapshot()["status"] == "failed"
+        assert pending["status"] == "error" and pending["error"] == "TimeoutError"
+        assert pending["duration_ms"] >= 0
+    finally:
+        if not match.done():
+            match.cancel()
+            await asyncio.gather(match, return_exceptions=True)

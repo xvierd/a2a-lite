@@ -90,35 +90,6 @@ jobs:
           npm install --package-lock=false
           npm run typecheck
 
-  java:
-    name: Java JDK ${{ matrix.java-version }}
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: packages/java
-    strategy:
-      fail-fast: false
-      matrix:
-        java-version: [17, 21]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK ${{ matrix.java-version }}
-        uses: actions/setup-java@v4
-        with:
-          java-version: ${{ matrix.java-version }}
-          distribution: temurin
-          cache: gradle
-
-      - name: Verify Gradle wrapper is present
-        run: test -f gradle/wrapper/gradle-wrapper.jar
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
-
-      - name: Build and test
-        run: ./gradlew test compileExamples --no-daemon
-
   interoperability:
     name: Protocol and PostgreSQL failure contracts
     runs-on: ubuntu-latest
@@ -133,18 +104,17 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: packages/typescript/package-lock.json
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: temurin
       - name: Install protocol and PostgreSQL test dependencies
         run: |
           python -m venv packages/python/.venv
           packages/python/.venv/bin/pip install -e 'packages/python[dev,postgresql,sqlite,oauth]'
           npm ci --prefix packages/typescript
-          cd packages/java
-          ./gradlew writeInteropClasspath --no-daemon
-      - name: Nine language pairings and official SDK client
+      - name: Isolate the upstream Python client
+        run: |
+          python -m venv "$RUNNER_TEMP/a2a-official"
+          "$RUNNER_TEMP/a2a-official/bin/pip" install 'a2a-sdk[http-server]==1.3.1' 'uvicorn==0.54.0'
+          echo "A2ALITE_OFFICIAL_PYTHON=$RUNNER_TEMP/a2a-official/bin/python" >> "$GITHUB_ENV"
+      - name: Python and TypeScript pairings and official SDK clients
         run: python tests/interop/run.py --output /tmp/a2alite-interop.json
       - name: Audit resolved dependencies
         run: |
@@ -152,7 +122,6 @@ jobs:
           python_path=$(packages/python/.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
           pip-audit --path "$python_path" --format json --output /tmp/a2alite-python-audit.json
           npm audit --prefix packages/typescript --json > /tmp/a2alite-typescript-audit.json
-          python tests/security/audit_java.py --output /tmp/a2alite-java-audit.json
       - name: Atomic delivery, execution fences, process crash and backup restore
         run: python tests/interop/durable.py --package-tests --active --output /tmp/a2alite-durable.json
       - name: Preserve contract results

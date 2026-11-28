@@ -1,7 +1,7 @@
 """
 Battleship Arena - agent vs agent over the real A2A protocol.
 
-Launches two BattleshipAgent instances (in threads, on their own ports) and
+Launches two BattleshipAgent instances on their own ports and
 a spectator server that serves the web UI plus two plain-JSON endpoints
 (/arena/state, /arena/new) — the only non-A2A endpoints, allowed for
 spectating. All game moves are real A2A SendMessage calls made with the
@@ -24,22 +24,26 @@ Ports (configurable via env):
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
-import threading
-import time
+from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from time import perf_counter
+from typing import Any
+from uuid import uuid4
 
 import uvicorn
-
 from agent import BattleshipAgent
-
-SIZE = 10
+from game import SIZE
 
 # async (player_name, skill, params) -> result dict
 ArenaCaller = Callable[[str, str, dict], Awaitable[Any]]
 
 ROWS = "ABCDEFGHIJ"
+MAX_TURNS = 2 * SIZE * SIZE
+TRACE_LIMIT = 2 + 3 * MAX_TURNS
+logger = logging.getLogger(__name__)
 
 
 def cell_label(row: int, col: int) -> str:
@@ -57,13 +61,15 @@ class ArenaEngine:
         self,
         call: ArenaCaller,
         players: tuple[str, str] = ("A", "B"),
-        max_turns: int = 400,
+        max_turns: int = MAX_TURNS,
         delay: float = 0.0,
+        agents: dict[str, dict[str, str]] | None = None,
     ):
         self.call = call
         self.players = players
-        self.max_turns = max_turns
+        self.max_turns = min(max_turns, MAX_TURNS)
         self.delay = delay
+        self.agents = agents or {}
         self.state: dict[str, Any] = {}
         self._reset_state()
 
@@ -72,15 +78,20 @@ class ArenaEngine:
     # ------------------------------------------------------------------
     def _reset_state(self) -> None:
         self.state = {
+            "match_id": uuid4().hex,
             "status": "starting",
             "turn": 0,
+            "max_turns": self.max_turns,
             "winner": None,
             "players": list(self.players),
+            "agents": self.agents,
+            "scores": {name: {"hits": 0, "sunk": 0} for name in self.players},
             "boards": {
                 name: [["", "", "", "", "", "", "", "", "", ""] for _ in range(SIZE)]
                 for name in self.players
             },
             "log": [],
+            "trace": [],
         }
 
     def _log(self, message: str) -> None:
@@ -92,6 +103,38 @@ class ArenaEngine:
     def snapshot(self) -> dict[str, Any]:
         return self.state
 
+    async def _call_agent(self, player: str, skill: str, params: dict) -> Any:
+        trace = self.state["trace"]
+        entry = {
+            "id": trace[-1]["id"] + 1 if trace else 1,
+            "turn": 0 if skill == "new_game" else self.state["turn"] + 1,
+            "player": player,
+            "skill": skill,
+            "params": params,
+            "status": "pending",
+        }
+        trace.append(entry)
+        if len(trace) > TRACE_LIMIT:
+            del trace[0]
+
+        started = perf_counter()
+        try:
+            result = await self.call(player, skill, params)
+        except asyncio.CancelledError:
+            entry["status"] = "canceled"
+            raise
+        except Exception as exc:
+            entry.update(status="error", error=type(exc).__name__)
+            self.state["status"] = "failed"
+            self._log(f"{skill} failed for {player}.")
+            raise
+        else:
+            rejected = isinstance(result, dict) and (result.get("ok") is False or "error" in result)
+            entry.update(status="rejected" if rejected else "ok", result=result)
+            return result
+        finally:
+            entry["duration_ms"] = round((perf_counter() - started) * 1000)
+
     # ------------------------------------------------------------------
     # Game loop
     # ------------------------------------------------------------------
@@ -99,28 +142,28 @@ class ArenaEngine:
         """Play one full match and return the final spectator state."""
         self._reset_state()
         for name in self.players:
-            await self.call(name, "new_game", {})
-        self._log(f"Nueva batalla: {self.players[0]} vs {self.players[1]}")
+            await self._call_agent(name, "new_game", {})
+        self._log(f"New battle — {self.players[0]} vs {self.players[1]}")
         self.state["status"] = "running"
 
         attacker, defender = self.players
         retries = 0
         while self.state["turn"] < self.max_turns and not self.state["winner"]:
-            shot = await self.call(attacker, "next_shot", {})
+            shot = await self._call_agent(attacker, "next_shot", {})
             row, col = shot["row"], shot["col"]
-            result = await self.call(defender, "receive_shot", {"row": row, "col": col})
+            result = await self._call_agent(defender, "receive_shot", {"row": row, "col": col})
 
             if result.get("already_shot"):
                 # Should not happen with a sane strategy; do not burn a turn.
                 retries += 1
                 if retries > 50:
-                    self._log("Demasiados disparos repetidos, abortando")
+                    self._log("Battle stopped after too many repeated shots.")
                     self.state["status"] = "finished"
                     return self.state
                 continue
             retries = 0
 
-            await self.call(
+            await self._call_agent(
                 attacker,
                 "report_shot_result",
                 {
@@ -133,18 +176,27 @@ class ArenaEngine:
 
             outcome = result["result"]
             self.state["boards"][defender][row][col] = outcome
+            score = self.state["scores"][attacker]
+            if outcome in ("hit", "sunk"):
+                score["hits"] += 1
             label = cell_label(row, col)
+            shooter = attacker
+            if shot.get("source") == "gemini":
+                shooter += " (Gemini)"
+            elif shot.get("source") == "hunter":
+                shooter += " (Hunter fallback)"
             if outcome == "miss":
-                self._log(f"{attacker}: {label} — Agua 🌊")
+                self._log(f"{shooter}: {label} — Miss 🌊")
             elif outcome == "hit":
-                self._log(f"{attacker}: {label} — ¡Tocado! 💥")
+                self._log(f"{shooter}: {label} — Hit 💥")
             else:
-                self._log(f"{attacker}: {label} — ¡Hundido {result.get('ship')}! ☠️")
+                score["sunk"] += 1
+                self._log(f"{shooter}: {label} — Sank {result.get('ship')} ☠️")
 
             self.state["turn"] += 1
             if result.get("game_over"):
                 self.state["winner"] = attacker
-                self._log(f"🏆 {attacker} gana la batalla en {self.state['turn']} turnos")
+                self._log(f"🏆 {attacker} wins in {self.state['turn']} turns.")
                 break
 
             attacker, defender = defender, attacker
@@ -152,7 +204,7 @@ class ArenaEngine:
                 await asyncio.sleep(self.delay)
 
         if not self.state["winner"]:
-            self._log("Límite de turnos alcanzado, empate")
+            self._log("Turn limit reached. Draw.")
         self.state["status"] = "finished"
         return self.state
 
@@ -160,42 +212,23 @@ class ArenaEngine:
 # ----------------------------------------------------------------------
 # Production wiring: two real agents + AgentNetwork caller
 # ----------------------------------------------------------------------
-def start_agent_in_thread(name: str, strategy: str, port: int) -> uvicorn.Server:
-    """Launch a BattleshipAgent (A2A only, no UI) in a daemon thread."""
-    bs = BattleshipAgent(name=name, strategy=strategy)
-    config = uvicorn.Config(bs.get_app(), host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    return server
-
-
-def wait_for_agent(url: str, timeout: float = 15.0) -> None:
-    """Block until the agent's card endpoint answers (readiness probe)."""
-    import httpx
-
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            response = httpx.get(f"{url}/.well-known/agent-card.json", timeout=2.0)
-            if response.status_code == 200:
-                return
-        except Exception:
-            pass
-        time.sleep(0.2)
-    raise RuntimeError(f"Agent at {url} did not start within {timeout}s")
-
-
-def make_a2a_caller(endpoints: dict[str, str]) -> ArenaCaller:
-    """Build the production caller: real A2A SendMessage via AgentNetwork."""
+async def make_a2a_caller(endpoints: dict[str, str]) -> tuple[ArenaCaller, dict[str, dict[str, str]]]:
+    """Discover both cards and send real A2A requests to their advertised interfaces."""
     from a2a_lite import AgentNetwork
 
     network = AgentNetwork(endpoints)
+    agents = {}
+    for player in endpoints:
+        card = await network.discover(player)
+        agents[player] = {
+            "endpoint": card.url,
+            "card_url": f"{card.discovery_url.rstrip('/')}/.well-known/agent-card.json",
+        }
 
     async def call(player: str, skill: str, params: dict) -> Any:
         return await network.call(player, skill, **params)
 
-    return call
+    return call, agents
 
 
 class ArenaManager:
@@ -204,11 +237,24 @@ class ArenaManager:
     def __init__(self, engine: ArenaEngine):
         self.engine = engine
         self._task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()
 
-    def start_game(self) -> None:
-        if self._task and not self._task.done():
-            self._task.cancel()
-        self._task = asyncio.ensure_future(self.engine.play())
+    async def start_game(self) -> None:
+        async with self._lock:
+            await self._cancel_current()
+            self._task = asyncio.create_task(self.engine.play())
+
+    async def stop_game(self) -> None:
+        async with self._lock:
+            await self._cancel_current()
+
+    async def _cancel_current(self) -> None:
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            (result,) = await asyncio.gather(task, return_exceptions=True)
+            if isinstance(result, Exception):
+                logger.error("Battle interrupted (%s).", type(result).__name__)
 
 
 def build_spectator_app(manager: ArenaManager, static_dir: Path):
@@ -226,11 +272,16 @@ def build_spectator_app(manager: ArenaManager, static_dir: Path):
         return JSONResponse(manager.engine.snapshot())
 
     async def arena_new(request):
-        manager.start_game()
+        await manager.start_game()
         return JSONResponse({"ok": True})
 
-    async def on_startup():
-        manager.start_game()
+    @asynccontextmanager
+    async def lifespan(app):
+        await manager.start_game()
+        try:
+            yield
+        finally:
+            await manager.stop_game()
 
     return Starlette(
         routes=[
@@ -238,42 +289,49 @@ def build_spectator_app(manager: ArenaManager, static_dir: Path):
             Route("/arena/state", arena_state, methods=["GET"]),
             Route("/arena/new", arena_new, methods=["POST"]),
         ],
-        on_startup=[on_startup],
+        lifespan=lifespan,
     )
 
 
-def main() -> None:
+async def run_arena() -> None:
     static_dir = Path(__file__).parent / "static"
 
     port_a = int(os.environ.get("ARENA_PORT_A", "8791"))
     port_b = int(os.environ.get("ARENA_PORT_B", "8792"))
     port_arena = int(os.environ.get("ARENA_PORT", "8793"))
 
-    name_a = os.environ.get("ARENA_NAME_A", "Capitán Hunter")
-    name_b = os.environ.get("ARENA_NAME_B", "Almirante Random")
+    strategy_a = os.environ.get("ARENA_STRATEGY_A", "hunter")
+    strategy_b = os.environ.get("ARENA_STRATEGY_B", "random")
+    name_a = os.environ.get("ARENA_NAME_A", f"Captain {strategy_a.title()}")
+    name_b = os.environ.get("ARENA_NAME_B", f"Admiral {strategy_b.title()}")
+    max_turns = int(os.environ.get("ARENA_MAX_TURNS", str(MAX_TURNS)))
+    if max_turns < 1 or name_a == name_b:
+        raise ValueError("The arena requires a positive turn limit and distinct player names.")
 
-    print("=" * 60)
-    print("Battleship Arena - A2A Lite (agente vs agente, A2A real)")
-    print("=" * 60)
-    print(f"Agente A: {name_a} (hunter) en puerto {port_a}")
-    print(f"Agente B: {name_b} (random) en puerto {port_b}")
+    player_a = BattleshipAgent(name_a, strategy_a)
+    player_b = BattleshipAgent(name_b, strategy_b)
+    async with AsyncExitStack() as stack:
+        runtime_a = await stack.enter_async_context(await player_a.agent.start(port=port_a))
+        runtime_b = await stack.enter_async_context(await player_b.agent.start(port=port_b))
+        print(f"{name_a} ({strategy_a}): {runtime_a.url}", flush=True)
+        print(f"{name_b} ({strategy_b}): {runtime_b.url}", flush=True)
+        print(f"Spectator URL: http://localhost:{port_arena}/?mode=arena", flush=True)
 
-    start_agent_in_thread(name_a, "hunter", port_a)
-    start_agent_in_thread(name_b, "random", port_b)
+        caller, agents = await make_a2a_caller({name_a: runtime_a.url, name_b: runtime_b.url})
+        engine = ArenaEngine(caller, players=(name_a, name_b), max_turns=max_turns, delay=0.4, agents=agents)
+        app = build_spectator_app(ArenaManager(engine), static_dir)
+        host = "127.0.0.1" if "gemini" in (strategy_a, strategy_b) else "0.0.0.0"
+        server = uvicorn.Server(uvicorn.Config(app, host=host, port=port_arena, log_level="info"))
+        await server.serve()
 
-    url_a = f"http://127.0.0.1:{port_a}"
-    url_b = f"http://127.0.0.1:{port_b}"
-    wait_for_agent(url_a)
-    wait_for_agent(url_b)
-    print("Agentes listos. Todos los movimientos viajan por A2A SendMessage.")
-    print(f"Espectador: http://localhost:{port_arena}/?mode=arena")
-    print("=" * 60)
 
-    caller = make_a2a_caller({name_a: url_a, name_b: url_b})
-    engine = ArenaEngine(caller, players=(name_a, name_b), delay=0.4)
-    manager = ArenaManager(engine)
-
-    uvicorn.run(build_spectator_app(manager, static_dir), host="0.0.0.0", port=port_arena, log_level="info")
+def main() -> None:
+    try:
+        asyncio.run(run_arena())
+    except (RuntimeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ A strategy tracks the shots *this agent has fired* at the opponent:
 - next_shot() picks the next coordinate to fire at.
 - record_result() feeds the outcome back so the strategy can adapt.
 
-Both strategies accept a random.Random instance so tests can be seeded.
+Strategies accept a random.Random instance so tests can be seeded.
 """
 
 from __future__ import annotations
@@ -13,17 +13,21 @@ from __future__ import annotations
 import random
 from collections import deque
 
-SIZE = 10
+from game import SIZE
 
 
 def make_strategy(name: str, rng: random.Random | None = None):
-    """Factory: 'hunter' (default) or 'random'."""
+    """Create a shooting strategy for one game."""
     rng = rng or random.Random()
     if name == "random":
         return RandomStrategy(rng)
     if name == "hunter":
         return HunterStrategy(rng)
-    raise ValueError(f"Unknown strategy: {name!r} (use 'hunter' or 'random')")
+    if name == "gemini":
+        from gemini_strategy import GeminiStrategy
+
+        return GeminiStrategy.from_env(rng)
+    raise ValueError(f"Unknown strategy: {name!r} (use 'hunter', 'random' or 'gemini')")
 
 
 class RandomStrategy:
@@ -45,6 +49,10 @@ class RandomStrategy:
         if not available:
             raise RuntimeError("No cells left to shoot")
         return self._rng.choice(available)
+
+    async def plan_shot(self) -> dict:
+        row, col = self.next_shot()
+        return {"row": row, "col": col}
 
     def record_result(self, row: int, col: int, result: str, ship: str | None = None) -> None:
         self.shots.add((row, col))

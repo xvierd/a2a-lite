@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run real Lite clients against each language server; no LLM or external receiver.
 
-Install package development dependencies and run Java's writeInteropClasspath first.
+Install the Python and TypeScript package development dependencies first.
 This harness deliberately fails if a selected runtime or fixture is unavailable.
 """
 
@@ -29,9 +29,8 @@ INTEROP = Path(__file__).resolve().parent
 BINDINGS = {
     "python": ("JSONRPC", "HTTP+JSON"),
     "typescript": ("JSONRPC", "HTTP+JSON"),
-    "java": ("JSONRPC",),
 }
-SDK_VERSIONS = {"python": "1.3.1", "typescript": "1.3.0", "java": "1.5.1.Final"}
+SDK_VERSIONS = {"python": "1.3.1", "typescript": "1.3.0"}
 TOKEN = "interop-secret"  # Public, disposable fixture credentials.
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -85,15 +84,7 @@ def fixture(language, args):
             str(ROOT / "packages/typescript/tests/interop-fixture.ts"),
             *args,
         ]
-    cp = ROOT / "packages/java/build/interop-classpath.txt"
-    if not cp.exists():
-        raise RuntimeError("Run packages/java/gradlew writeInteropClasspath first")
-    java = (
-        str(Path(os.environ["JAVA_HOME"]) / "bin/java")
-        if os.environ.get("JAVA_HOME")
-        else "java"
-    )
-    return [java, "-cp", cp.read_text().strip(), "com.a2alite.InteropFixture", *args]
+    raise ValueError(f"Unknown fixture: {language}")
 
 
 def request(url, body=None, token=TOKEN):
@@ -395,14 +386,7 @@ def official_client(language, url, binding):
     elif language == "typescript":
         command = ["node", str(INTEROP / "official_js.mjs"), *args]
     else:
-        executable = (
-            INTEROP / "official-java/build/install/official-java/bin/official-java"
-        )
-        require(
-            executable.is_file(),
-            "Run packages/java/gradlew -p tests/interop/official-java installDist",
-        )
-        command = [str(executable), url, binding]
+        raise ValueError(f"Unknown official client: {language}")
     record = probe(command, "A2A_LITE_OFFICIAL ")
     require(record.get("binding") == binding, f"Incorrect binding: {record}")
     require(
@@ -451,14 +435,7 @@ def matrix(args):
         add("protocol", "wire", language, "JSONRPC", diagnostic)
         for binding in bindings:
             for sdk in SDK_VERSIONS:
-                extended = sdk == "java" and not args.extended
-                add(
-                    "officialSdk",
-                    sdk,
-                    language,
-                    binding,
-                    diagnostic or ("requires --extended" if extended else None),
-                )
+                add("officialSdk", sdk, language, binding, diagnostic)
         reverse = None if args.extended else "requires --extended"
         if language not in args.languages:
             reverse = "client excluded by --languages"
@@ -523,7 +500,7 @@ def main():
     parser.add_argument(
         "--extended",
         action="store_true",
-        help="Include the official Java client and independent server",
+        help="Include Lite clients against the independent upstream server",
     )
     args = parser.parse_args()
     if args.skip_protocol and args.extended:

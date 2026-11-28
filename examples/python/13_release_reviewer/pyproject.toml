@@ -1,0 +1,13 @@
+[project]
+name = "a2a-lite-release-reviewer"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "a2a-lite[sqlite]",
+    "a2a-sdk[http-server,sqlite,encryption]==1.3.1",
+    "google-adk[a2a]==2.15.0",
+    "python-dotenv>=1.2,<2",
+]
+
+[tool.uv.sources]
+a2a-lite = { path = "../../../packages/python", editable = true }

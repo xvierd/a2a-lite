@@ -4,15 +4,14 @@ These gates exercise public APIs over loopback HTTP. The Lite server fixtures us
 
 ## Setup
 
-From the repository root, install the Lite development dependencies and compile the Java fixture.
+From the repository root, install the Lite development dependencies.
 
 ```sh
 uv sync --locked --project packages/python --extra dev --extra postgresql --extra sqlite
 npm ci --prefix packages/typescript
-packages/java/gradlew -p packages/java writeInteropClasspath
 ```
 
-Use Node 20 or newer and JDK 17 or newer. Set `JAVA_HOME` if `java` does not select the required JDK. Set `A2ALITE_TEST_PYTHON` to the Lite interpreter if it differs from `packages/python/.venv/bin/python`.
+Use Node 20 or newer. Set `A2ALITE_TEST_PYTHON` to the Lite interpreter if it differs from `packages/python/.venv/bin/python`.
 
 The Python factory and reference server use SDK 1.3.1. The runner uses `tests/interop/.venv/bin/python` when present, falling back to the Lite interpreter. Set `A2ALITE_OFFICIAL_PYTHON` to override that choice.
 
@@ -31,27 +30,23 @@ python3 tests/interop/run.py --output /tmp/a2alite-interop.json
 
 | Direction | Cases | What must pass |
 | --- | ---: | --- |
-| Lite client → Lite server | 9 | Each language calls all three servers via JSON-RPC. The greeting, Task ID returned from inside the skill, remote GetTask and three ordered chunks must match. |
-| Shared wire checks → Lite server | 3 | Published bindings and versions, skill tags, anonymous rejection, credential rotation, owner isolation, callback configuration IDs, SSE Task snapshot and request IDs, and failure of a real skill. |
-| Official Python and JS clients → Lite server | 10 | Each public ClientFactory discovers the card from the base URL with a single enabled transport. The SDK must return the greeting, create and retrieve the same Task, and raise `TaskNotFoundError` for a missing ID. Two streams must end in `COMPLETED` after three ordered chunks and `FAILED` after a real skill failure. |
+| Lite client → Lite server | 4 | Each language calls both servers via JSON-RPC. The greeting, Task ID returned from inside the skill, remote GetTask and three ordered chunks must match. |
+| Shared wire checks → Lite server | 2 | Published bindings and versions, skill tags, anonymous rejection, credential rotation, owner isolation, callback configuration IDs, SSE Task snapshot and request IDs, and failure of a real skill. |
+| Official Python and JS clients → Lite server | 8 | Each public ClientFactory discovers the card from the base URL with a single enabled transport. The SDK must return the greeting, create and retrieve the same Task, and raise `TaskNotFoundError` for a missing ID. Two streams must end in `COMPLETED` after three ordered chunks and `FAILED` after a real skill failure. |
 
-Each official client tests JSON-RPC and HTTP+JSON against the Python and TypeScript servers, and JSON-RPC against Java. The runner checks the bindings on each live card against these five combinations. A missing binding or newly advertised binding without a corresponding probe fails the PR gate.
+Each official client tests JSON-RPC and HTTP+JSON against the Python and TypeScript servers. The runner checks the bindings on each live card against the four server and binding combinations. A missing binding or newly advertised binding without a corresponding probe fails the PR gate.
 
 ### Extended CI or release gate
 
-With the same setup, build the independent official Java client and run the full matrix.
+With the same setup, run the full matrix.
 
 ```sh
-packages/java/gradlew -p tests/interop/official-java installDist
 python3 tests/interop/run.py --extended --output /tmp/a2alite-interop-full.json
 ```
 
-The full run adds eight cases to the 22 PR cases.
+The full run adds two cases to the 14 PR cases. Both Lite clients call an independent server built with the official Python SDK's request handler, routes, task store and executor. The third text chunk comes from the terminal event. A second scenario checks discovery at a prefixed path, interface selection, two tenants and an SDK-generated streaming error after an observable chunk.
 
-- The official Java SDK 1.5.1.Final discovers each Lite card and exercises all five combinations. The fixture has a separate Gradle build and classpath.
-- The three Lite clients call an independent server built with the official Python SDK's request handler, routes, task store and executor. The third text chunk comes from the terminal event. A second scenario checks discovery at a prefixed path, interface selection, two tenants and an SDK-generated streaming error after an observable chunk.
-
-The JSON report records the Git SHA, tracked worktree state, per-case status and binding, SDK versions on successful official probes, failure diagnostics, and the reason for each omission. `success` means the selected checks passed. `fullMatrixPassed` requires all 30 cases. Counts use the status of each row. A failed check or unavailable selected server exits nonzero. The runner attempts the other selected servers after a failure.
+The JSON report records the Git SHA, tracked worktree state, per-case status and binding, SDK versions on successful official probes, failure diagnostics, and the reason for each omission. `success` means the selected checks passed. `fullMatrixPassed` requires all 16 cases. Counts use the status of each row. A failed check or unavailable selected server exits nonzero. The runner attempts the other selected servers after a failure.
 
 For a focused run, `--languages python typescript` selects the Lite clients and servers. Both official factories still run against the selected servers. `--skip-protocol` runs only the selected Lite pairings. Neither a focused run nor a PR run qualifies the full matrix.
 

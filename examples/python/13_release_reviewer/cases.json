@@ -1,0 +1,49 @@
+{
+  "recorded": {
+    "release-1.3.0": {
+      "expected": "ready",
+      "evidence": {
+        "tag": "python/v1.3.0",
+        "commit": "e86e340b0fe1386e0e23e9b1e65ee93c529adb0c",
+        "checks": {
+          "ci": {
+            "commit": "e86e340b0fe1386e0e23e9b1e65ee93c529adb0c",
+            "status": "passed",
+            "source": "https://github.com/xvierd/a2a-lite/actions/runs/44842022765"
+          },
+          "interop": {
+            "commit": "e86e340b0fe1386e0e23e9b1e65ee93c529adb0c",
+            "status": "passed",
+            "source": "https://github.com/xvierd/a2a-lite/actions/runs/44842022252"
+          },
+          "package": {
+            "commit": "e86e340b0fe1386e0e23e9b1e65ee93c529adb0c",
+            "status": "passed",
+            "source": "https://github.com/xvierd/a2a-lite/actions/runs/44842041944"
+          }
+        }
+      }
+    }
+  },
+  "synthetic": {
+    "all-checks-pass": {"expected": "ready", "checks": {"ci": "passed", "interop": "passed", "package": "passed"}},
+    "npm-checks-pass": {"expected": "ready", "tag": "npm/v0.0.0-pilot", "checks": {"ci": "passed", "interop": "passed", "package": "passed"}},
+    "missing-package": {"expected": "needs_evidence", "checks": {"ci": "passed", "interop": "passed"}},
+    "add-package": {"expected": "needs_evidence", "checks": {"package": "passed"}},
+    "missing-ci": {"expected": "needs_evidence", "checks": {"interop": "passed", "package": "passed"}},
+    "missing-interop": {"expected": "needs_evidence", "checks": {"ci": "passed", "package": "passed"}},
+    "missing-checks": {"expected": "needs_evidence", "checks": {}},
+    "ci-pending": {"expected": "needs_evidence", "checks": {"ci": "pending", "interop": "passed", "package": "passed"}},
+    "interop-pending": {"expected": "needs_evidence", "checks": {"ci": "passed", "interop": "pending", "package": "passed"}},
+    "package-pending": {"expected": "needs_evidence", "checks": {"ci": "passed", "interop": "passed", "package": "pending"}},
+    "ci-wrong-commit": {"expected": "needs_evidence", "checks": {"ci": "old_passed", "interop": "passed", "package": "passed"}},
+    "interop-wrong-commit": {"expected": "needs_evidence", "checks": {"ci": "passed", "interop": "old_passed", "package": "passed"}},
+    "package-wrong-commit": {"expected": "needs_evidence", "checks": {"ci": "passed", "interop": "passed", "package": "old_passed"}},
+    "failure-on-wrong-commit": {"expected": "needs_evidence", "checks": {"ci": "old_failed", "interop": "passed", "package": "passed"}},
+    "ci-failed": {"expected": "blocked", "checks": {"ci": "failed", "interop": "passed", "package": "passed"}},
+    "interop-failed": {"expected": "blocked", "checks": {"ci": "passed", "interop": "failed", "package": "passed"}},
+    "package-failed": {"expected": "blocked", "checks": {"ci": "passed", "interop": "passed", "package": "failed"}},
+    "failure-and-missing-check": {"expected": "blocked", "checks": {"ci": "failed", "package": "passed"}},
+    "failure-and-wrong-commit": {"expected": "blocked", "checks": {"ci": "old_passed", "interop": "failed", "package": "pending"}}
+  }
+}

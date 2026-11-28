@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 
-from run import ROOT, message, request, server
+from run import BINDINGS, ROOT, message, request, server
 
 
 def percentile(values, fraction):
@@ -110,8 +110,8 @@ def main():
     parser.add_argument(
         "--languages",
         nargs="+",
-        choices=("python", "typescript", "java"),
-        default=["python", "typescript", "java"],
+        choices=BINDINGS,
+        default=list(BINDINGS),
     )
     parser.add_argument(
         "--workloads",

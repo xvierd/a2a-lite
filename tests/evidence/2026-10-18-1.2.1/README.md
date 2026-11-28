@@ -2,11 +2,11 @@
 
 Published on 2026-10-18 from commit `1e1131b9dee4f16b6993b40d55ed0612f3af17d9`, merged through [PR #9](https://github.com/xvierd/a2a-lite/pull/9).
 
-This patch puts the corrected README examples and absolute documentation links on PyPI and npm. Runtime behavior, dependency requirements and the npm lock dependency graph are unchanged from 1.2.0; source changes outside Markdown are package and CLI version strings. Java remains at source version 1.2.0 and has not been published to Maven Central.
+This patch puts the corrected README examples and absolute documentation links on PyPI and npm. Runtime behavior, dependency requirements and the npm lock dependency graph are unchanged from 1.2.0; source changes outside Markdown are package and CLI version strings.
 
 ## Validation and publication
 
-- [PR CI](https://github.com/xvierd/a2a-lite/actions/runs/39094079832) and [main CI](https://github.com/xvierd/a2a-lite/actions/runs/39094185451) passed in all seven environments: Python 3.10/3.11/3.12, Node 20/22 and Java 17/21.
+- [PR CI](https://github.com/xvierd/a2a-lite/actions/runs/39094079832) and [main CI](https://github.com/xvierd/a2a-lite/actions/runs/39094185451) passed in five Python and Node environments covering Python 3.10/3.11/3.12 and Node 20/22.
 - Local wheel/sdist and npm tarball builds included the updated READMEs. Isolated artifact installations, CLI versions, imports and focused Message/Task/stream checks passed.
 - [PyPI publication](https://github.com/xvierd/a2a-lite/actions/runs/39094204688) and [npm publication](https://github.com/xvierd/a2a-lite/actions/runs/39094211458) each ran once from that commit through manual dispatch. No release event or tag was created.
 

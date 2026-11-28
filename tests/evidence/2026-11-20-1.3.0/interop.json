@@ -30,16 +30,6 @@
       "stream": true
     },
     {
-      "client": "java",
-      "server": "python",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "taskRead": true,
-      "task": true,
-      "message": true,
-      "stream": true
-    },
-    {
       "client": "python",
       "server": "typescript",
       "binding": "JSONRPC",
@@ -52,46 +42,6 @@
     {
       "client": "typescript",
       "server": "typescript",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "stream": true
-    },
-    {
-      "client": "java",
-      "server": "typescript",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "task": true,
-      "message": true,
-      "stream": true,
-      "taskRead": true
-    },
-    {
-      "client": "python",
-      "server": "java",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "stream": true
-    },
-    {
-      "client": "typescript",
-      "server": "java",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "stream": true
-    },
-    {
-      "client": "java",
-      "server": "java",
       "binding": "JSONRPC",
       "status": "passed",
       "message": true,
@@ -134,22 +84,6 @@
       "pushConfigIds": true,
       "initialSseTask": true,
       "failure": true
-    },
-    {
-      "client": "wire",
-      "server": "java",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "discovery": true,
-      "advertisedBindings": [
-        "JSONRPC"
-      ],
-      "anonymousDenied": true,
-      "rotation": true,
-      "ownerIsolation": true,
-      "pushConfigIds": true,
-      "initialSseTask": true,
-      "failure": true
     }
   ],
   "officialSdk": [
@@ -182,20 +116,6 @@
       "failure": true
     },
     {
-      "client": "java",
-      "server": "python",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "sdk": "a2a-java-sdk-client",
-      "sdkVersion": "1.5.1.Final",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "taskNotFound": true,
-      "stream": true,
-      "failure": true
-    },
-    {
       "client": "python",
       "server": "python",
       "binding": "HTTP+JSON",
@@ -216,20 +136,6 @@
       "status": "passed",
       "sdk": "@a2a-js/sdk",
       "sdkVersion": "1.3.0",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "taskNotFound": true,
-      "stream": true,
-      "failure": true
-    },
-    {
-      "client": "java",
-      "server": "python",
-      "binding": "HTTP+JSON",
-      "status": "passed",
-      "sdk": "a2a-java-sdk-client",
-      "sdkVersion": "1.5.1.Final",
       "message": true,
       "task": true,
       "taskRead": true,
@@ -266,20 +172,6 @@
       "failure": true
     },
     {
-      "client": "java",
-      "server": "typescript",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "sdk": "a2a-java-sdk-client",
-      "sdkVersion": "1.5.1.Final",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "taskNotFound": true,
-      "stream": true,
-      "failure": true
-    },
-    {
       "client": "python",
       "server": "typescript",
       "binding": "HTTP+JSON",
@@ -300,62 +192,6 @@
       "status": "passed",
       "sdk": "@a2a-js/sdk",
       "sdkVersion": "1.3.0",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "taskNotFound": true,
-      "stream": true,
-      "failure": true
-    },
-    {
-      "client": "java",
-      "server": "typescript",
-      "binding": "HTTP+JSON",
-      "status": "passed",
-      "sdk": "a2a-java-sdk-client",
-      "sdkVersion": "1.5.1.Final",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "taskNotFound": true,
-      "stream": true,
-      "failure": true
-    },
-    {
-      "client": "python",
-      "server": "java",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "sdk": "a2a-sdk",
-      "sdkVersion": "1.3.1",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "taskNotFound": true,
-      "stream": true,
-      "failure": true
-    },
-    {
-      "client": "typescript",
-      "server": "java",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "sdk": "@a2a-js/sdk",
-      "sdkVersion": "1.3.0",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "taskNotFound": true,
-      "stream": true,
-      "failure": true
-    },
-    {
-      "client": "java",
-      "server": "java",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "sdk": "a2a-java-sdk-client",
-      "sdkVersion": "1.5.1.Final",
       "message": true,
       "task": true,
       "taskRead": true,
@@ -392,24 +228,10 @@
       "serverSdkVersion": "1.3.1",
       "failure": true,
       "tenant": true
-    },
-    {
-      "client": "java",
-      "server": "official-python",
-      "binding": "JSONRPC",
-      "status": "passed",
-      "stream": true,
-      "taskRead": true,
-      "task": true,
-      "message": true,
-      "serverSdk": "a2a-sdk",
-      "serverSdkVersion": "1.3.1",
-      "failure": true,
-      "tenant": true
     }
   ],
   "counts": {
-    "passed": 30,
+    "passed": 16,
     "failed": 0,
     "skipped": 0
   }

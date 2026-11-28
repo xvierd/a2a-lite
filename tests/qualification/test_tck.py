@@ -138,18 +138,12 @@ def test_cards(checkout, results, peer, language):
         (i["protocolBinding"], i["protocolVersion"])
         for i in json.loads(raw)["supportedInterfaces"]
     }
-    expected = {("JSONRPC", "1.0")}
-    if language != "java":
-        expected.add(("HTTP+JSON", "1.0"))
-    assert published == expected
+    assert published == {("JSONRPC", "1.0"), ("HTTP+JSON", "1.0")}
 
 
 def test_jsonrpc(checkout, results, text_peer, language):
     qualify(checkout, results, text_peer, language, "jsonrpc")
 
 
-@pytest.mark.parametrize(
-    "language", ["python", "typescript"], indirect=True, scope="module"
-)
 def test_http_json(checkout, results, text_peer, language):
     qualify(checkout, results, text_peer, language, "http_json")

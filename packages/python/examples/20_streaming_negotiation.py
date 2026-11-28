@@ -1,179 +1,134 @@
+"""Negotiate a simulated purchase over A2A 1.0 and SSE.
+
+Run `python examples/20_streaming_negotiation.py ui` from packages/python
+to watch the agents negotiate in the browser. The proposal and review roles
+also run as separate servers on ports 8787 and 8788. See live_demos/README.md.
 """
-Example 20: Streaming Negotiation Between Two Agents
 
-Two-agent negotiation where one agent streams proposal chunks and the other
-consumes them in real-time to make an incremental decision.
-
-Pattern — Streaming Negotiation:
-
-    ReviewAgent ──(delegate stream=True)──► ProposalAgent
-                                                 │ yield chunk 1  (price: $100)
-                 ◄── chunk 1 ────────────────────┘
-                                                 │ yield chunk 2  (price: $90)
-                 ◄── chunk 2 ────────────────────┘
-                                                 │ yield chunk 3  (price: $80)
-                 ◄── chunk 3 ────────────────────┘
-
-    ReviewAgent accumulates each chunk and accepts/rejects based on price
-    threshold — decision made before the stream ends.
-
-Use case: budget negotiation, real-time bid evaluation, incremental scoring.
-
-Run:
-    # Terminal 1 — ProposalAgent (streams descending price offers):
-    python examples/20_streaming_negotiation.py proposal
-
-    # Terminal 2 — ReviewAgent (consumes stream, accepts first offer ≤ budget):
-    python examples/20_streaming_negotiation.py review
-
-    # Terminal 3 — Trigger a negotiation:
-    curl -s -X POST http://localhost:8788 \\
-      -H "Content-Type: application/json" \\
-      -d '{
-        "jsonrpc":"2.0","method":"message/send","id":"1",
-        "params":{"message":{"role":"user","parts":[{"type":"text",
-          "text":"{\\"skill\\":\\"negotiate\\",\\"params\\":{\\"item\\":\\"GPU server\\",\\"budget\\":85}}"}],
-          "messageId":"m1"}}
-      }' | python3 -m json.tool
-"""
 from __future__ import annotations
 
+import argparse
 import asyncio
-import sys
+import json
+from contextlib import aclosing
 
 from a2a_lite import Agent, AgentNetwork
 
+OFFER_COUNT = 6
 
-# ---------------------------------------------------------------------------
-# ProposalAgent — streams descending price offers
-# ---------------------------------------------------------------------------
 
-def create_proposal_agent() -> Agent:
+def create_proposal_agent(delay: float = 0.3) -> Agent:
     agent = Agent(
         name="ProposalAgent",
         description="Streams a series of price proposals for an item",
     )
 
-    @agent.skill(
-        "make_offers",
-        streaming=True,
-        description="Stream descending price offers until budget is met or offers exhausted",
-    )
+    @agent.skill("make_offers", streaming=True, description="Stream descending price offers")
     async def make_offers(item: str, starting_price: float = 200.0, steps: int = 5):
-        """
-        Yields one JSON-serialisable string per offer round.
-        Each chunk represents a negotiation step.
-        """
-        price = starting_price
-        discount_per_step = starting_price * 0.10  # 10 % per step
-
         for step in range(1, steps + 1):
-            offer = {
-                "step": step,
-                "item": item,
-                "price": round(price, 2),
-                "currency": "USD",
-                "final_offer": step == steps,
-            }
-            # Yield as a formatted string so the ReviewAgent can parse it
-            import json
-            yield json.dumps(offer) + "\n"
-
-            price -= discount_per_step
-            await asyncio.sleep(0.3)  # simulate deliberation time
+            if step > 1:
+                await asyncio.sleep(delay)
+            yield (
+                json.dumps(
+                    {
+                        "step": step,
+                        "item": item,
+                        "price": round(starting_price * (1 - (step - 1) / 10), 2),
+                        "currency": "USD",
+                        "final_offer": step == steps,
+                    }
+                )
+                + "\n"
+            )
 
     return agent
 
 
-# ---------------------------------------------------------------------------
-# ReviewAgent — consumes the stream and decides
-# ---------------------------------------------------------------------------
-
-def create_review_agent() -> Agent:
+def create_review_agent(proposal_url: str = "http://localhost:8787") -> Agent:
     network = AgentNetwork()
-    network.add("proposal", "http://localhost:8787")
-
+    network.add("proposal", proposal_url)
     agent = Agent(
         name="ReviewAgent",
-        description="Negotiates by consuming a streaming offer from ProposalAgent",
+        description="Evaluates streaming offers against a buyer's budget",
         network=network,
     )
 
-    @agent.skill(
-        "negotiate",
-        description="Open a streaming negotiation with ProposalAgent and accept the first offer within budget",
-    )
-    async def negotiate(item: str, budget: float) -> dict:
-        import json
+    async def review_offers(item: str, budget: float, opening_price: float):
+        params = {"item": item, "starting_price": opening_price, "steps": OFFER_COUNT}
+        yield {
+            "type": "call",
+            "source": "Review agent",
+            "target": "Proposal agent",
+            "endpoint": proposal_url,
+            "method": "SendStreamingMessage",
+            "skill": "make_offers",
+            "params": params,
+        }
 
-        accepted_offer = None
-        all_offers = []
+        offers = []
+        accepted = None
+        async with aclosing(await agent.delegate("proposal", "make_offers", stream=True, **params)) as chunks:
+            async for chunk in chunks:
+                try:
+                    offer = json.loads(chunk)
+                except json.JSONDecodeError:
+                    continue
 
-        print(f"\n[ReviewAgent] Starting negotiation for '{item}' — budget: ${budget}")
+                offers.append(offer)
+                if offer["price"] > budget:
+                    review = "over_budget"
+                elif accepted is None:
+                    accepted = offer
+                    review = "accepted"
+                else:
+                    review = "within_budget"
+                yield {"type": "offer", "offer": offer, "review": review}
 
-        # Consume the ProposalAgent's stream in real-time.
-        # Each chunk is one JSON line with price + metadata.
-        async for chunk in await agent.delegate(
-            "proposal",
-            "make_offers",
-            stream=True,   # ← real-time SSE consumption
-            item=item,
-            starting_price=budget * 2,  # seller starts at 2x buyer budget
-            steps=6,
-        ):
-            chunk = chunk.strip()
-            if not chunk:
-                continue
-
-            try:
-                offer = json.loads(chunk)
-            except json.JSONDecodeError:
-                continue
-
-            all_offers.append(offer)
-            print(f"  [stream] step {offer['step']} — ${offer['price']}", end="")
-
-            if offer["price"] <= budget and accepted_offer is None:
-                accepted_offer = offer
-                print(" ✓ ACCEPTED", end="")
-
-            print()  # newline
-
-        # Decision summary
-        if accepted_offer:
-            result = {
-                "outcome": "deal",
-                "item": item,
-                "agreed_price": accepted_offer["price"],
-                "accepted_at_step": accepted_offer["step"],
-                "total_steps_streamed": len(all_offers),
-                "savings_vs_opening": round(all_offers[0]["price"] - accepted_offer["price"], 2),
-            }
+        result = {"item": item, "total_steps_streamed": len(offers)}
+        if accepted is not None:
+            result.update(
+                outcome="deal",
+                agreed_price=accepted["price"],
+                accepted_at_step=accepted["step"],
+                savings_vs_opening=round(offers[0]["price"] - accepted["price"], 2),
+            )
         else:
-            result = {
-                "outcome": "no_deal",
-                "item": item,
-                "budget": budget,
-                "lowest_offer": all_offers[-1]["price"] if all_offers else None,
-                "total_steps_streamed": len(all_offers),
-            }
+            result.update(outcome="no_deal", budget=budget, lowest_offer=offers[-1]["price"] if offers else None)
+        yield {"type": "result", "result": result}
 
-        print(f"\n[ReviewAgent] Negotiation complete: {result['outcome'].upper()}")
-        return result
+    @agent.skill("negotiate", description="Accept the first streamed offer within budget")
+    async def negotiate(item: str, budget: float) -> dict:
+        async with aclosing(review_offers(item, budget, opening_price=budget * 2)) as events:
+            async for event in events:
+                if event["type"] == "offer":
+                    offer = event["offer"]
+                    print(f"[ReviewAgent] Offer {offer['step']} at ${offer['price']:.2f} ({event['review']})")
+                elif event["type"] == "result":
+                    return event["result"]
+
+    @agent.skill("negotiate_live", streaming=True, description="Stream offers and the reviewer's decision")
+    async def negotiate_live(item: str, budget: float, opening_price: float):
+        async with aclosing(review_offers(item, budget, opening_price)) as events:
+            async for event in events:
+                yield json.dumps(event) + "\n"
 
     return agent
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("role", choices=("proposal", "review", "ui"), nargs="?", default="proposal")
+    parser.add_argument("--port", type=int)
+    args = parser.parse_args()
+    if args.role == "ui":
+        from live_demos.app import serve
+
+        asyncio.run(serve(create_proposal_agent, create_review_agent, args.port or 8794))
+    elif args.role == "proposal":
+        create_proposal_agent().run(port=args.port or 8787)
+    else:
+        create_review_agent().run(port=args.port or 8788)
+
 
 if __name__ == "__main__":
-    role = sys.argv[1] if len(sys.argv) > 1 else "proposal"
-
-    if role == "proposal":
-        print("Starting ProposalAgent on port 8787 ...")
-        create_proposal_agent().run(port=8787)
-    else:
-        print("Starting ReviewAgent on port 8788 ...")
-        create_review_agent().run(port=8788)
+    main()

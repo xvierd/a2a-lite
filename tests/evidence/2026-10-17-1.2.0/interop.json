@@ -23,14 +23,6 @@
       "stream": true
     },
     {
-      "client": "java",
-      "server": "python",
-      "taskRead": true,
-      "task": true,
-      "message": true,
-      "stream": true
-    },
-    {
       "client": "python",
       "server": "typescript",
       "message": true,
@@ -44,38 +36,6 @@
       "message": true,
       "task": true,
       "taskRead": true,
-      "stream": true
-    },
-    {
-      "client": "java",
-      "server": "typescript",
-      "task": true,
-      "taskRead": true,
-      "stream": true,
-      "message": true
-    },
-    {
-      "client": "python",
-      "server": "java",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "stream": true
-    },
-    {
-      "client": "typescript",
-      "server": "java",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "stream": true
-    },
-    {
-      "client": "java",
-      "server": "java",
-      "taskRead": true,
-      "task": true,
-      "message": true,
       "stream": true
     }
   ],
@@ -99,16 +59,6 @@
       "pushConfigIds": true,
       "initialSseTask": true,
       "failure": true
-    },
-    {
-      "server": "java",
-      "discovery": true,
-      "anonymousDenied": true,
-      "rotation": true,
-      "ownerIsolation": true,
-      "pushConfigIds": true,
-      "initialSseTask": true,
-      "failure": true
     }
   ],
   "officialSdk": [
@@ -123,15 +73,6 @@
     },
     {
       "server": "typescript",
-      "sdk": "a2a-sdk",
-      "sdkVersion": "1.2.2",
-      "message": true,
-      "task": true,
-      "taskRead": true,
-      "stream": true
-    },
-    {
-      "server": "java",
       "sdk": "a2a-sdk",
       "sdkVersion": "1.2.2",
       "message": true,

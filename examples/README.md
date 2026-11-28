@@ -1,25 +1,47 @@
 # A2A Examples: SDK, Protocol and Lite
 
-> **Ejemplos comparando A2A Lite con el SDK oficial de Python y con implementaciones manuales del protocolo en Java.** La sección de validación detalla qué se compiló y ejecutó; las integraciones LLM requieren configuración del proveedor.
+> These examples show A2A Lite in Python and TypeScript, with side-by-side comparisons against the official Python SDK. LLM integrations require provider configuration.
 >
-> Migrados a **A2A protocol v1.0**: Python `a2a-sdk 1.2.2`, TypeScript `@a2a-js/sdk 1.3.0`, Java `org.a2aproject.sdk 1.4.0.Final`.
+> The examples use **A2A 1.0** with `a2a-sdk 1.2.2` for Python and `@a2a-js/sdk 1.3.0` for TypeScript.
 
-## ⚠️ IMPORTANTE: Instalación Correcta
+## Run with Make
 
-### Google A2A Python SDK (OFICIAL)
+Run these commands from the repository root.
+
+```sh
+make help
+make setup
+make 01_hello_world_lite
+```
+
+The root Makefile runs each example's own Makefile. Run a Python example by its directory name and add `ts-` before a TypeScript directory name. For example, `make ts-11_production_path` runs the TypeScript learning path. You can also run `make -C examples/python/01_hello_world_lite` directly.
+
+Use `make setup-ts` before running TypeScript examples. Use `make setup-gemini` for the release reviewer, Gemini arena, and procurement demo. The Gemini demos read `GEMINI_API_KEY` from the environment or their existing local configuration. [Gemini key setup](python/13_release_reviewer/README.md#run-your-first-review)
+
+| Shortcut | Opens |
+|---|---|
+| `make battleship` | [Human vs agent](http://127.0.0.1:8790/) |
+| `make arena` or `make arena-gemini` | [Agent arena](http://127.0.0.1:8793/?mode=arena) |
+| `make negotiation` or `make approval` | [Negotiation](http://127.0.0.1:8794/?demo=1) and [human approval](http://127.0.0.1:8794/approval?demo=1) |
+| `make procurement` | [Gemini procurement](http://127.0.0.1:8795/) |
+
+Use `PORT=8800` on the negotiation or procurement command to select another port. The arena accepts `ARENA_PORT`, `ARENA_PORT_A`, and `ARENA_PORT_B`. Press Ctrl+C in the terminal to stop a server.
+
+## Installation
+
+### Official A2A Python SDK
 
 ```bash
-# Instalación CORRECTA (con soporte HTTP obligatorio)
 pip install "a2a-sdk[http-server]>=1.2.2,<2.0"
 ```
 
-**NOTA**: Sin `[http-server]` el servidor NO funcionará.
+The HTTP server examples require the `http-server` extra.
 
-- **PyPI**: https://pypi.org/project/a2a-sdk/
-- **GitHub**: https://github.com/a2aproject/a2a-python
-- **Docs**: https://google.github.io/A2A/
+- [PyPI package](https://pypi.org/project/a2a-sdk/)
+- [Python SDK repository](https://github.com/a2aproject/a2a-python)
+- [A2A protocol documentation](https://google.github.io/A2A/)
 
-### A2A Lite (Simplificado)
+### A2A Lite
 
 ```bash
 pip install a2a-lite
@@ -27,103 +49,109 @@ pip install a2a-lite
 
 ---
 
-## 📊 Comparación Rápida
+## Python example comparison
 
-| Ejemplo Python | SDK oficial (main.py) | A2A Lite (agent.py) | Reducción |
+| Example | Official SDK (main.py) | A2A Lite (agent.py) | Reduction |
 |---------|----------------------|---------------------|-----------|
-| **Hello World** | ~203 líneas | ~35 líneas | **83%** |
-| **Calculator** | ~343 líneas | ~69 líneas | **80%** |
-| **File Handling** | ~354 líneas | ~116 líneas | **67%** |
-| **Authentication** | ~249 líneas | ~123 líneas | **51%** |
-| **Streaming** | ~267 líneas | ~146 líneas | **45%** |
-| **LLM Integration** | ~377 líneas | ~105 líneas | **72%** |
+| **Hello World** | ~203 lines | ~35 lines | **83%** |
+| **Calculator** | ~343 lines | ~69 lines | **80%** |
+| **File Handling** | ~354 lines | ~116 lines | **67%** |
+| **Authentication** | ~249 lines | ~123 lines | **51%** |
+| **Streaming** | ~267 lines | ~146 lines | **45%** |
+| **LLM Integration** | ~377 lines | ~105 lines | **72%** |
 
 ---
 
-## 📁 Estructura
+## Directory layout
 
 ```
 examples/
-├── README.md                          # Este archivo
-├── python/                            # Ejemplos Python
-│   ├── 01_hello_world_google/         # SDK Oficial v1.0
+├── README.md
+├── python/
+│   ├── 01_hello_world_google/         # Official SDK
 │   ├── 01_hello_world_lite/           # A2A Lite
-│   ├── 02_calculator_google/          # SDK Oficial
+│   ├── 02_calculator_google/          # Official SDK
 │   ├── 02_calculator_lite/            # A2A Lite
-│   ├── 03_file_handling_google/       # SDK Oficial
+│   ├── 03_file_handling_google/       # Official SDK
 │   ├── 03_file_handling_lite/         # A2A Lite
-│   ├── 05_auth_google/                # SDK Oficial - Auth
-│   ├── 05_auth_lite/                  # A2A Lite - Auth
-│   ├── 06_streaming_google/           # SDK Oficial - Streaming
-│   ├── 06_streaming_lite/             # A2A Lite - Streaming
-│   ├── 08_llm_integration_google/     # SDK Oficial - LLM
-│   ├── 08_llm_integration_lite/       # A2A Lite - LLM
-│   ├── 09_human_in_loop_lite/         # A2A Lite - Human-in-the-loop
-│   ├── 10_persistence_lite/           # A2A Lite - TaskStore + Push
-│   ├── 11_battleship_lite/            # A2A Lite - Batalla naval (UI + arena)
-│   └── 12_production_path/            # Message → Task → auth → persistencia
-├── typescript/                        # Ejemplos TypeScript
-│   ├── 10_persistence_lite/           # A2A Lite - Persistencia de aplicación
-│   └── 11_production_path/            # Ruta progresiva y PostgreSQL
-└── java/                              # Ejemplos Java
-    ├── 01_hello_world_google/         # (+ versiones _lite de 01, 02, 03,
-    ├── ...                            #   05, 06, 08, 09, 10)
-    ├── 10_persistence_lite/
-    └── 11_production_path_lite/
+│   ├── 05_auth_google/                # Official SDK authentication
+│   ├── 05_auth_lite/                  # A2A Lite authentication
+│   ├── 06_streaming_google/           # Official SDK streaming
+│   ├── 06_streaming_lite/             # A2A Lite streaming
+│   ├── 08_llm_integration_google/     # Official SDK LLM integration
+│   ├── 08_llm_integration_lite/       # A2A Lite LLM integration
+│   ├── 09_human_in_loop_lite/         # Human-in-the-loop
+│   ├── 10_persistence_lite/           # TaskStore and push notifications
+│   ├── 11_battleship_lite/            # Battleship game and agent arena
+│   ├── 12_production_path/            # Message, task, auth, and durable storage
+│   ├── 13_release_reviewer/           # Release reviewer with Google ADK and Gemini
+│   └── 14_procurement_lite/           # Gemini counteroffers and tracked prepayment approval
+└── typescript/
+    ├── 10_persistence_lite/           # Application storage
+    └── 11_production_path/            # Production path with PostgreSQL
 ```
 
 ---
 
-## 🎓 Ejemplos por Dificultad
+## Example guides
 
-### Ruta progresiva: del primer mensaje a la persistencia
+### From the first message to durable storage
 
-Los nuevos recorridos conservan el mismo agente mientras agregan una capacidad por paso:
-Message, Task consultable, streaming y cancelación, identidad estable y almacenamiento durable.
-Los primeros pasos funcionan sin cuenta de LLM ni base de datos.
+The production paths build on the same agent at each step. Start with a message, then add task retrieval, streaming and cancellation, stable identity, and durable storage. The first steps run without an LLM account or a database.
 
 - [Python](python/12_production_path/README.md)
 - [TypeScript](typescript/11_production_path/README.md)
-- [Java](java/11_production_path_lite/README.md)
 
-Para operar réplicas, restaurar datos o dimensionar límites, continúa con
-[OPERATIONS.md](../OPERATIONS.md) y las [pruebas reproducibles](../tests/interop/README.md).
-Los ejemplos de persistencia anteriores muestran almacenamiento local de la aplicación;
-no reemplazan los adaptadores de persistencia del protocolo de esta ruta.
+For replicas, restores, and capacity limits, see the [operations guide](../OPERATIONS.md) and the [interoperability tests](../tests/interop/README.md). The `10_persistence_lite` examples demonstrate local application storage. The production paths use protocol storage adapters for durable tasks.
 
-### 🟢 BÁSICO
-- **01_hello_world**: Agente simple, skills básicos
-- **02_calculator**: Múltiples skills, validación, artifacts
-- **03_file_handling**: Archivos, datos binarios (`Part` con `raw`/`url`/`data`)
+### Release reviewer with Google ADK and Gemini
 
-### 🟡 MEDIO
-- **05_auth**: API keys, Bearer tokens, RBAC
-- **06_streaming**: SSE, respuestas en tiempo real (`TaskUpdater`)
+Review CI, interoperability, and packaging evidence in a durable A2A task. The 20-case benchmark compares the A2A review with a direct local call. [Pilot guide](python/13_release_reviewer/README.md)
 
-### 🔴 AVANZADO
-- **08_llm_integration**: OpenAI/Claude, memoria, tools
-- **09_human_in_loop** (lite): Confirmaciones en dos fases
-- **10_persistence** (lite): TaskStore pluggable + push notifications
-- **11_battleship** (lite): Demo jugable multi-agente con UI (humano vs bot + arena)
+### Live offer negotiation and human approval
+
+Follow offers over A2A streaming or pause a document review while a person decides. Both browser demos show the protocol calls and run locally. [Live demos](../packages/python/examples/live_demos/README.md)
+
+### GPU capacity negotiation with Gemini
+
+See Gemini interpret a buyer brief and draft counteroffers against a supplier's catalog. Approve or decline prepayment on the same A2A task. [Procurement demo](python/14_procurement_lite/README.md)
+
+### Basic
+
+- **01_hello_world** demonstrates a simple agent and skill.
+- **02_calculator** demonstrates multiple skills, validation, and artifacts.
+- **03_file_handling** demonstrates files and binary data using `Part` with `raw`, `url`, and `data`.
+
+### Intermediate
+
+- **05_auth** demonstrates API keys, bearer tokens, and role-based access control.
+- **06_streaming** streams updates through SSE with `TaskUpdater`.
+
+### Advanced
+
+- **08_llm_integration** demonstrates OpenAI and Claude integration with memory and tools.
+- **09_human_in_loop** demonstrates two-step confirmation.
+- **10_persistence** demonstrates a pluggable task store and push notifications.
+- **11_battleship** lets you play an agent or watch two agents compete.
 
 ---
 
-## 🚀 Ejecución
+## Run an example
 
-Los comandos siguientes parten del directorio `examples/` del repositorio.
+Start each example from the repository's `examples/` directory.
 
-### Showcase: Batalla naval (recomendado para “ver” A2A)
+### Battleship
 
 ```bash
 cd python/11_battleship_lite
-pip install -e ../../../packages/python   # checkout local
-python agent.py    # humano vs bot → http://localhost:8790/
+pip install -e ../../../packages/python   # Local checkout
+python agent.py    # Human vs bot → http://localhost:8790/
 # python arena.py  # bot vs bot    → http://localhost:8793/?mode=arena
 ```
 
-Docs: [python/11_battleship_lite/README.md](python/11_battleship_lite/README.md)
+[Battleship guide](python/11_battleship_lite/README.md)
 
-### Google SDK
+### Official SDK
 
 ```bash
 cd python/01_hello_world_google
@@ -141,7 +169,7 @@ python agent.py
 
 ---
 
-## 📝 API Real del SDK Oficial (a2a-sdk 1.x, A2A v1.0)
+## Official Python SDK API for A2A 1.0
 
 ```python
 from starlette.applications import Starlette
@@ -160,7 +188,7 @@ from a2a.types import (
     AgentCapabilities, AgentCard, AgentInterface, AgentSkill,
 )
 
-# 1. Agent Card (v1.0: endpoints en supported_interfaces, sin `url` raíz)
+# 1. Declare A2A 1.0 endpoints in supported_interfaces.
 agent_card = AgentCard(
     name="HelloAgent",
     description="...",
@@ -178,17 +206,16 @@ agent_card = AgentCard(
     skills=[AgentSkill(id="greet", name="greet", description="...", tags=["hello"])],
 )
 
-# 2. Implementar AgentExecutor (OBLIGATORIO)
+# 2. Implement the required AgentExecutor.
 class MyExecutor(AgentExecutor):
     async def execute(self, context: RequestContext, event_queue: EventQueue):
-        # Non-streaming: UN SOLO Message (regla estricta del SDK)
+        # A non-streaming response contains one Message.
         await event_queue.enqueue_event(new_text_message("Hello!"))
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue):
         pass
 
-# 3. Handler + app desde route factories
-#    (A2AStarletteApplication/A2ARESTFastAPIApplication fueron eliminadas en 1.x)
+# 3. Create the handler and build the app with the SDK route factories.
 handler = DefaultRequestHandler(
     agent_executor=MyExecutor(),
     task_store=InMemoryTaskStore(),
@@ -201,7 +228,7 @@ app = Starlette(
 )
 ```
 
-**Streaming / tareas** (regla estricta: el PRIMER evento debe ser el Task):
+When streaming a task, emit the Task as the first event.
 
 ```python
 from a2a.helpers import new_task_from_user_message, new_text_part
@@ -209,47 +236,44 @@ from a2a.server.tasks import TaskUpdater
 from a2a.types import TaskState
 
 task = context.current_task or new_task_from_user_message(context.message)
-await event_queue.enqueue_event(task)                    # 1. Task primero
+await event_queue.enqueue_event(task)
 updater = TaskUpdater(event_queue, task.id, task.context_id)
 await updater.start_work()
 await updater.update_status(
     TaskState.TASK_STATE_WORKING,
     message=updater.new_agent_message([new_text_part("chunk...")]),
 )
-await updater.complete()                                 # o failed()/cancel()
+await updater.complete()                                 # Or call failed() or cancel().
 ```
 
 ---
 
-## 🎯 Cuándo Usar Cada Uno
+## Choosing an SDK
 
-### Google A2A SDK Oficial Cuando:
-- Necesitas control TOTAL del ciclo de vida de tareas
-- Requieres personalización profunda de handlers
-- Trabajas con streaming complejo o gRPC
-- Necesitas integrar directamente los componentes del SDK en tu arquitectura
+### Official A2A SDK
 
-### A2A Lite Cuando:
-- Quieres construir agentes RÁPIDAMENTE
-- Quieres empezar sin infraestructura y agregarla con el perfil durable
-- Prefieres decoradores sobre clases abstractas
-- Necesitas auth, streaming, LLMs sin boilerplate
+- Control the full task lifecycle.
+- Customize request handlers.
+- Implement complex streaming flows or gRPC.
+- Integrate SDK components directly into your application.
 
----
+### A2A Lite
 
-## ✅ Validación
-
-En la revisión del 2026-10-17, los seis ejemplos Python con SDK oficial pasaron con `a2a-sdk 1.2.2`:
-- ✅ Compilación de sintaxis (`py_compile`) e importación
-- ✅ Construcción de la aplicación con las APIs actuales del SDK
-- ✅ Consulta de la agent card
-
-La suite del paquete Python verifica JSON-RPC, REST y gRPC con el SDK actualizado. Esta revisión no ejecutó llamadas a proveedores LLM externos ni el flujo completo de cada demo. Los nueve ejemplos Java Lite y los seis ejemplos Java que implementan el protocolo manualmente compilan. Los ejemplos TypeScript de persistencia y ruta progresiva pasan `typecheck` con SDK 1.3.0. La [evidencia de 1.2.0](../tests/evidence/2026-10-17-1.2.0/README.md) registra además interoperabilidad, caída de procesos y restauración.
+- Build agents with decorators.
+- Start locally and add infrastructure with the durable profile.
+- Add authentication, streaming, and LLM integrations with less setup code.
 
 ---
 
-## 📚 Recursos
+## Validation
 
-- **A2A Protocol**: https://google.github.io/A2A/
-- **Python SDK**: https://github.com/a2aproject/a2a-python
-- **Instalación**: `pip install "a2a-sdk[http-server]>=1.2.2,<2.0"`
+On October 17, 2026, all six official Python SDK examples passed syntax compilation, import, application construction, and agent card retrieval with `a2a-sdk 1.2.2`.
+
+The Python package suite covers JSON-RPC, REST, and gRPC. The TypeScript persistence and production path examples passed type checking with SDK 1.3.0. The release records also cover interoperability, process failures, and restoration. [1.2.0 release evidence](../tests/evidence/2026-10-17-1.2.0/README.md)
+
+---
+
+## Resources
+
+- [A2A protocol](https://google.github.io/A2A/)
+- [Python SDK](https://github.com/a2aproject/a2a-python)

@@ -25,7 +25,7 @@ def record_lite_version(record_testsuite_property):
         record_testsuite_property(key, value)
 
 
-@pytest.fixture(scope="module", params=("python", "typescript", "java"))
+@pytest.fixture(scope="module", params=tuple(interop.BINDINGS))
 def language(request):
     return request.param
 

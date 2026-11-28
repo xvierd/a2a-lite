@@ -4,24 +4,23 @@ Quick reference for AI coding assistants implementing A2A agents.
 
 ## Protocol Notes (A2A v1.0 — SDK baseline checked 2026-11-20)
 
-- All three packages serve **A2A protocol v1.0**. There is **no v0.3 compatibility** — lite clients detect 0.3 agent cards and fail with a clear error.
+- Both packages serve **A2A protocol v1.0**. There is **no v0.3 compatibility** — lite clients detect 0.3 agent cards and fail with a clear error.
 - The latest stable specification is **1.0.1**. Patch versions are documentation/specification revisions; keep **`1.0`** in agent cards and `A2A-Version`, independently of SDK or a2a-lite package versions.
 - Agent card is served at `GET /.well-known/agent-card.json` (the old `/.well-known/agent.json` is gone). Card shape: `supportedInterfaces` list, **no root-level `url`/`protocolVersion`**.
 - Wire: JSON-RPC methods `SendMessage`, `SendStreamingMessage`, `GetTask`, `CancelTask`, `CreateTaskPushNotificationConfig`, etc., with header `A2A-Version: 1.0`. Parts have **no `kind`/`type` discriminator** — a text part is `{"text": "..."}`. Roles/states are enum-style: `ROLE_USER`, `TASK_STATE_WORKING`, ...
-- SDK integration underneath (invisible to lite-API users): Python mounts `a2a-sdk` 1.3.1 **route factories** (`create_agent_card_routes` / `create_jsonrpc_routes` / `create_rest_routes`); TypeScript uses `@a2a-js/sdk` 1.3.0 **express handlers** (`jsonRpcHandler` / `restHandler` / `agentCardHandler`, requires Node >= 20); Java connects its Javalin JSON-RPC adapter to the request handler and event runtime in `org.a2aproject.sdk` 1.5.1.Final through `AgentEmitter` (the 1.x replacement for `EventQueue` + `TaskUpdater`).
-- Java standalone `agent.run()` uses official SDK handlers for messaging, SSE, task lifecycle and push configuration over JSON-RPC. REST is not advertised. SDK task authorization must be configured separately for Quarkus (see `MIGRATION.md`). Dynamic push requires authentication and public HTTPS callbacks in every language.
-- Java Maven coordinates: `io.github.xvierd:a2a-lite:1.3.0` (source version; Maven Central publication pending). Standalone requires Javalin 7.2.3 on Java 17+ and the BOM alignment in [the Java guide](packages/java/README.md#installation). The `com.a2alite.tasks` package no longer exists — task types live in `com.a2alite.*`.
+- Python mounts the `a2a-sdk` 1.3.1 route factories (`create_agent_card_routes`, `create_jsonrpc_routes` and `create_rest_routes`). TypeScript uses Express handlers from `@a2a-js/sdk` 1.3.0 (`jsonRpcHandler`, `restHandler` and `agentCardHandler`) and requires Node 20 or newer.
+- Dynamic push requires authentication and public HTTPS callbacks.
 
 ## Runtime and task contracts
 
-- Version 1.3.0 supports paginated tasks, structured events and task resubscription. Use the source/composite builds in `examples/java` for Java.
-- Ordinary Message responses do not create a queryable Task. Request task mode with Python `task=True`, TypeScript `{ task: true }`, or Java `SkillConfig.withTask()`. The injected context uses the protocol Task ID; Python `TaskContext` no longer requires an application-local `task_store`.
+- Version 1.3.0 supports paginated tasks, structured events and task resubscription.
+- Ordinary Message responses do not create a queryable Task. Request task mode with `task=True` in Python or `{ task: true }` in TypeScript. The injected context uses the protocol Task ID; Python `TaskContext` no longer requires an application-local `task_store`.
 - Use `learning` for infrastructure-free examples, `authenticated` for verified identities and `durable` with the supported database adapter and external encryption keys. A durable profile validates prerequisites and does not silently fall back to memory.
 - Use the managed `start` API and close its returned runtime in `finally`. The host application owns process signals. Cancellation is cooperative; uncooperative work needs process isolation for hard termination.
 - Map rotating credentials to a stable principal, and authorize tenant membership before accessing tasks. Send client credentials in headers or a scoped credential provider.
 - Durable callbacks are at least once and require receiver deduplication. Arbitrary interrupted functions do not automatically resume: checkpoint recovery is opt-in and language-specific.
 
-See [OPERATIONS.md](OPERATIONS.md), [MIGRATION.md](MIGRATION.md), and the progressive examples for [Python](examples/python/12_production_path/README.md), [TypeScript](examples/typescript/11_production_path/README.md) and [Java](examples/java/11_production_path_lite/README.md).
+See [OPERATIONS.md](OPERATIONS.md), [MIGRATION.md](MIGRATION.md), and the progressive examples for [Python](examples/python/12_production_path/README.md) and [TypeScript](examples/typescript/11_production_path/README.md).
 
 ## Core Pattern
 
@@ -29,7 +28,6 @@ See [OPERATIONS.md](OPERATIONS.md), [MIGRATION.md](MIGRATION.md), and the progre
 <tr>
 <th>Python</th>
 <th>TypeScript</th>
-<th>Java</th>
 </tr>
 <tr>
 <td>
@@ -68,22 +66,6 @@ agent.run();
 ```
 
 </td>
-<td>
-
-```java
-var agent = Agent.builder()
-    .name("AgentName")
-    .description("What it does")
-    .build();
-
-agent.skill("skill_name", params ->
-    "Result: " + params.get("param")
-);
-
-agent.run();
-```
-
-</td>
 </tr>
 </table>
 
@@ -115,20 +97,6 @@ import { AgentTestClient } from 'a2a-lite';
 // Optional features
 import { FilePart, DataPart, Artifact } from 'a2a-lite';    // Multi-modal
 import { APIKeyAuth, BearerAuth } from 'a2a-lite';          // Authentication
-```
-
-### Java
-```java
-// Core (always needed)
-import com.a2alite.Agent;
-
-// Testing
-import com.a2alite.testing.AgentTestClient;
-
-// Optional features
-import com.a2alite.SkillConfig;                  // Skill configuration
-import com.a2alite.auth.APIKeyAuth;              // API key auth
-import com.a2alite.auth.BearerAuth;              // Bearer token auth
 ```
 
 ## Feature Detection (Python)
@@ -283,23 +251,6 @@ const skills = client.listSkills();
 const card = client.getAgentCard();
 ```
 
-### Java
-```java
-import com.a2alite.testing.AgentTestClient;
-import java.util.Map;
-
-var client = new AgentTestClient(agent);
-
-// Regular call
-var result = client.call("skill_name", Map.of("param", "value"));
-
-// List skills
-List<String> skills = client.listSkills();
-
-// Get agent card
-ObjectNode card = client.getAgentCard();
-```
-
 ## Agent Constructor Options
 
 ### Python
@@ -331,17 +282,6 @@ const agent = new Agent({
 });
 ```
 
-### Java
-```java
-var agent = Agent.builder()
-    .name("Bot")            // Required
-    .description("...")     // Required
-    .version("1.0.0")       // Optional, default "1.0.0"
-    .url(null)              // Optional, auto-detected
-    .auth(new APIKeyAuth(...)) // Optional
-    .build();
-```
-
 ## Run Options
 
 ### Python
@@ -359,13 +299,6 @@ agent.run({
   host: '0.0.0.0',          // Default
   port: 8787,               // Default
 });
-```
-
-### Java
-```java
-agent.run();           // Default port 8787
-agent.run(9000);       // Custom port
-agent.run("localhost", 9000);  // Custom host and port
 ```
 
 ## Lifecycle Hooks
@@ -397,14 +330,6 @@ agent.onComplete((skill, result) => console.log(`Completed: ${skill}`));
 agent.onError(async (e) => ({ error: e.message }));
 ```
 
-### Java
-```java
-agent.onStartup(() -> System.out.println("Agent starting"));
-agent.onShutdown(() -> System.out.println("Agent stopping"));
-agent.onComplete((skill, result) -> System.out.println("Completed: " + skill));
-agent.onError(e -> Map.of("error", e.getMessage()));
-```
-
 ## Auth Providers
 
 ### Python
@@ -428,18 +353,6 @@ new APIKeyAuth({ keys: new Set(['key1', 'key2']), header: 'X-API-Key' })
 
 // Bearer token
 new BearerAuth({ validator: async (token) => valid(token) ? 'user-id' : null })
-```
-
-### Java
-```java
-import com.a2alite.auth.APIKeyAuth;
-import com.a2alite.auth.BearerAuth;
-
-// API Key
-new APIKeyAuth(Set.of("key1", "key2"))
-
-// Bearer token
-new BearerAuth(token -> valid(token) ? "user-id" : null)
 ```
 
 ## Task States
@@ -482,17 +395,12 @@ content = await file.read_bytes()     # As bytes
 2. **Wrong type**: Skill handlers receive `Record<string, unknown>`, cast as needed
 3. **Express peer dependency**: Install Express separately for standalone mode
 
-### Java
-1. **Missing builder `.build()`**: Agent uses builder pattern, don't forget `.build()`
-2. **Javalin dependency**: For standalone mode, add `io.javalin:javalin` dependency
-3. **Quarkus integration**: For Quarkus, use `agent.getExecutor()` with CDI producers
-
 ## A2A Protocol Mapping
 
 | A2A-Lite | A2A Protocol |
 |----------|--------------|
 | `@agent.skill()` / `agent.skill()` | AgentSkill |
-| `streaming=True` / `SkillConfig.withStreaming()` | SSE streaming |
+| `streaming=True` / `{ streaming: true }` | SSE streaming |
 | `TaskContext` | Task lifecycle |
 | `FilePart` | A2A FilePart |
 | `DataPart` | A2A DataPart |
@@ -518,16 +426,6 @@ agent.use(async (ctx, next) => {
   const result = await next();
   console.log(`Result: ${result}`);
   return result;
-});
-```
-
-### Java
-```java
-agent.use((ctx, next) -> {
-    System.out.println("Calling: " + ctx.skill());
-    Object result = next.call();
-    System.out.println("Result: " + result);
-    return result;
 });
 ```
 
@@ -557,17 +455,4 @@ agent.skill('stream', { streaming: true }, async function* ({ text }) {
     yield word;
   }
 });
-```
-
-### Java
-```java
-agent.skill("greet",
-    SkillConfig.of("Greet someone", List.of("greeting")),
-    params -> "Hello, " + params.get("name") + "!"
-);
-
-agent.skill("stream",
-    SkillConfig.withStreaming(),
-    params -> com.a2alite.streaming.StreamingHandler.fromIterator(List.of("one", "two").iterator())
-);
 ```

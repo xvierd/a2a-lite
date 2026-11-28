@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Batalla Naval A2A — a2a-lite</title>
+<title>A2A Battleship — a2a-lite</title>
 <style>
   :root {
     --bg: #0b1526;
@@ -151,15 +151,197 @@
     .board-grid { grid-template-columns: 20px repeat(10, 28px); grid-template-rows: 20px repeat(10, 28px); }
     .side-panel { width: 100%; }
   }
+  .arena-page {
+    --ink: #edf3fa;
+    --soft-ink: #9fb4ca;
+    --line: #263c53;
+    --surface: #101e30;
+    --water-surface: #132840;
+    --mint: #83ead3;
+    --sand: #f1c681;
+    --water-mark: #8ba9c8;
+    --hit-mark: #ffd08b;
+    --sunk-mark: #ffa0ac;
+    --arena-gap: clamp(8px, 1.25vw, 20px);
+    --arena-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    background: radial-gradient(ellipse at top, #15273b, #08131f 65%);
+    color: var(--ink);
+    min-block-size: 100dvh;
+  }
+  .arena-page #human-header, .arena-page #human-mode, .arena-page #banner, #arena-mode[hidden] {
+    display: none;
+  }
+  #arena-mode {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--arena-gap);
+    max-inline-size: 96rem;
+    block-size: 100vh;
+    block-size: 100dvh;
+    min-block-size: 28rem;
+    margin-inline: auto;
+    padding: clamp(10px, 2vw, 26px);
+  }
+  .arena-topbar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 8px 14px; padding: 0; text-align: start;
+  }
+  .arena-brand { display: flex; align-items: center; gap: 9px; min-inline-size: 0; }
+  .arena-brand h1 { margin: 0; font-size: clamp(1.1rem, .96rem + 1vw, 1.75rem); letter-spacing: -.04em; }
+  .arena-brand p { margin: 2px 0 0; color: var(--soft-ink); font: 600 .63rem var(--arena-mono); letter-spacing: .06em; }
+  .arena-mark {
+    display: grid; place-items: center; flex: none; inline-size: 33px; aspect-ratio: 1;
+    border: 1px solid #426566; border-radius: 9px;
+    background-color: #132b38;
+    background-image: linear-gradient(#335451 1px, transparent 1px), linear-gradient(90deg, #335451 1px, transparent 1px);
+    background-size: 7px 7px; background-position: center;
+  }
+  .arena-mark::after { content: ""; inline-size: 7px; aspect-ratio: 1; background: var(--mint); border-radius: 50%; }
+  #arena-new-btn {
+    inline-size: auto; padding: 8px 12px; min-block-size: 34px; border-radius: 7px;
+    background: var(--mint); color: #092820; font-size: .76rem; white-space: nowrap;
+  }
+  .arena-views { display: none; }
+  .arena-layout {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(16.5rem, 22rem); gap: var(--arena-gap);
+    min-block-size: 0; min-inline-size: 0;
+  }
+  .arena-match {
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--arena-gap);
+    min-block-size: 0; min-inline-size: 0;
+  }
+  .match-status, .fleet-panel, .trace-panel {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  }
+  .match-status { display: grid; gap: 6px; padding: 8px 11px; }
+  .match-status-line { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 3px 10px; }
+  #arena-phase { color: var(--mint); font-size: .77rem; font-weight: 750; }
+  #arena-status-line { color: var(--soft-ink); font: 600 .7rem var(--arena-mono); }
+  #arena-progress { display: block; inline-size: 100%; block-size: 4px; border: 0; accent-color: var(--mint); }
+  #arena-progress::-webkit-progress-bar { background: var(--line); border-radius: 999px; }
+  #arena-progress::-webkit-progress-value { background: var(--mint); border-radius: 999px; }
+  #arena-progress::-moz-progress-bar { background: var(--mint); border-radius: 999px; }
+  .arena-boards {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr);
+    gap: var(--arena-gap); min-block-size: 0; min-inline-size: 0;
+  }
+  .fleet-panel {
+    --fleet-mark: var(--mint);
+    display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px;
+    min-block-size: 0; min-inline-size: 0; padding: clamp(8px, 1.35vw, 16px);
+  }
+  .fleet-panel + .fleet-panel { --fleet-mark: var(--sand); }
+  .fleet-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; }
+  .fleet-heading h2 {
+    min-inline-size: 0; margin: 0; font-size: clamp(.87rem, .81rem + .4vw, 1.13rem);
+    color: var(--fleet-mark); letter-spacing: -.025em; overflow-wrap: anywhere;
+  }
+  .fleet-heading p { margin: 0; color: var(--soft-ink); font-size: .67rem; font-variant-numeric: tabular-nums; }
+  .fleet-heading strong { color: var(--ink); }
+  .board-space { display: grid; place-items: center; min-block-size: 0; min-inline-size: 0; container-type: size; }
+  .arena-page .arena-grid {
+    inline-size: min(100cqi, 100cqb, 31rem);
+    aspect-ratio: 1;
+    grid-template-columns: .69fr repeat(10, minmax(0, 1fr));
+    grid-template-rows: .69fr repeat(10, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .arena-grid .coord { color: var(--soft-ink); font: 600 clamp(.55rem, .38rem + 1.12cqi, .75rem) var(--arena-mono); }
+  .arena-grid .cell {
+    background: var(--water-surface); border: 1px solid #294461;
+    border-radius: 3px; transition: none;
+  }
+  .arena-grid .cell.miss { background: #192d43; }
+  .arena-grid .cell.hit { background: #3d322d; border-color: #7c6449; }
+  .arena-grid .cell.sunk { background: #452b39; border-color: #814957; }
+  .arena-grid .cell.last-shot { outline: 1px solid var(--fleet-mark); outline-offset: -1px; }
+  .arena-grid .cell::before, .legend-symbol {
+    display: block; aspect-ratio: 1; border-radius: 50%; flex: none;
+  }
+  .arena-grid .cell.miss::before, .legend-symbol.miss { content: ""; inline-size: 24%; background: var(--water-mark); }
+  .arena-grid .cell.hit::before, .legend-symbol.hit { content: ""; inline-size: 42%; border: 1.5px solid var(--hit-mark); }
+  .arena-grid .cell.sunk::before, .legend-symbol.sunk {
+    content: ""; inline-size: 32%; background: var(--sunk-mark); border-radius: 1px; rotate: 45deg;
+  }
+  .arena-footer {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 3px 12px; min-inline-size: 0; padding-inline: 2px;
+  }
+  .arena-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 12px; padding: 0; margin: 0; list-style: none; }
+  .arena-legend li { display: flex; align-items: center; gap: 5px; color: var(--soft-ink); font-size: .68rem; }
+  .arena-legend .legend-symbol { inline-size: 8px; }
+  #arena-last-shot { margin: 0; color: var(--soft-ink); font-size: .7rem; overflow-wrap: anywhere; }
+  .trace-panel {
+    display: flex; flex-direction: column; gap: 10px; min-block-size: 0; min-inline-size: 0;
+    padding: clamp(10px, 1.6vw, 18px);
+  }
+  .trace-header h2 { margin: 0; font-size: 1.08rem; letter-spacing: -.025em; }
+  .trace-header p, .trace-message { margin: 4px 0 0; color: var(--soft-ink); font-size: .76rem; line-height: 1.4; }
+  .trace-header code { color: var(--mint); }
+  .trace-agents { display: flex; flex-wrap: wrap; gap: 5px 7px; }
+  .trace-agents a {
+    color: var(--mint); border: 1px solid var(--line); border-radius: 6px;
+    padding: 2px 5px; font-size: .69rem; text-underline-offset: 2px; overflow-wrap: anywhere;
+  }
+  .trace-filter { display: flex; align-items: center; gap: 7px; font-size: .74rem; color: var(--soft-ink); }
+  .trace-filter select {
+    min-inline-size: 0; max-inline-size: 100%; min-block-size: 29px; padding: 3px 6px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: #0b1725; color: var(--ink); font: inherit; color-scheme: dark;
+  }
+  .trace-list {
+    flex: 1 1 auto; min-block-size: 0; min-inline-size: 0; overflow: auto;
+    overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: #405570 transparent;
+    list-style: none; margin: 0; padding: 0 4px 0 0;
+  }
+  .trace-list li + li { margin-block-start: 5px; }
+  .trace-list details { background: #0b1725; border: 1px solid var(--line); border-radius: 7px; }
+  .trace-list summary { padding: 7px 8px; cursor: pointer; font-size: .72rem; }
+  .trace-list summary:hover, .trace-list details[open] > summary { background: #172d43; }
+  .trace-row { display: inline-grid; max-inline-size: calc(100% - 2ch); vertical-align: middle; gap: 3px; }
+  .trace-row-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 6px; font-weight: 700; }
+  .trace-route, .trace-status { color: var(--soft-ink); overflow-wrap: anywhere; }
+  [data-status="error"] .trace-status, [data-status="rejected"] .trace-status { color: var(--sunk-mark); }
+  [data-status="pending"] .trace-status { color: var(--sand); }
+  .trace-payload { padding: 8px; font-size: .71rem; }
+  .trace-endpoint, .trace-method { overflow-wrap: anywhere; color: var(--mint); }
+  .trace-values { display: grid; gap: 8px; margin-block-start: 8px; }
+  .trace-values figure { margin: 0; min-inline-size: 0; }
+  .trace-values pre {
+    max-block-size: 12rem; overflow: auto; margin: 4px 0 0; padding: 6px;
+    border: 1px solid var(--line); border-radius: 5px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .arena-combat { color: var(--soft-ink); font-size: .72rem; }
+  .arena-combat summary { cursor: pointer; padding-block: 3px; }
+  #arena-log { max-block-size: 7rem; overflow: auto; overscroll-behavior: contain; }
+  #arena-mode :focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; }
+  @media (max-width: 65rem) {
+    #arena-mode { grid-template-rows: auto auto minmax(0, 1fr); }
+    .arena-views {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px;
+      padding: 3px; background: #0b1725; border: 1px solid var(--line); border-radius: 8px;
+    }
+    .arena-views button {
+      min-inline-size: 0; min-block-size: 29px; padding: 4px 8px; border-radius: 5px;
+      background: transparent; color: var(--soft-ink); font-size: .76rem;
+    }
+    .arena-views button[aria-pressed="true"] { background: #1b334b; color: var(--ink); }
+    .arena-layout { grid-template-columns: minmax(0, 1fr); }
+    #arena-mode[data-view="match"] .trace-panel, #arena-mode[data-view="trace"] .arena-match { display: none; }
+  }
+  @media (max-width: 34rem) {
+    .arena-boards { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>⚓ Batalla Naval <span class="anchor">A2A</span></h1>
-  <p>Toda la partida viaja por el protocolo A2A v1.0 (JSON-RPC <code>SendMessage</code>, header <code>A2A-Version: 1.0</code>)</p>
+<header id="human-header">
+  <h1>⚓ Battleship <span class="anchor">A2A</span></h1>
+  <p>Play over A2A 1.0 with JSON-RPC <code>SendMessage</code> and the <code>A2A-Version: 1.0</code> header.</p>
   <p style="font-size:.8rem;color:var(--muted)">
-    Humano vs bot: <code>python agent.py</code> → <a href="http://localhost:8790/" style="color:var(--accent)">:8790</a>
-    · Arena bot vs bot: <code>python arena.py</code> → <a href="http://localhost:8793/?mode=arena" style="color:var(--accent)">:8793/?mode=arena</a>
+    Human vs bot · <code>python agent.py</code> → <a href="http://localhost:8790/" style="color:var(--accent)">:8790</a>
+    · Bot vs bot arena · <code>python arena.py</code> → <a href="http://localhost:8793/?mode=arena" style="color:var(--accent)">:8793/?mode=arena</a>
   </p>
 </header>
 
@@ -167,55 +349,144 @@
 
 <div class="container" id="human-mode">
   <div class="board-panel">
-    <h2>Tu flota</h2>
+    <h2>Your fleet</h2>
     <div class="board-grid" id="my-board"></div>
-    <div class="score"><span>Barcos a flote: <b id="my-ships">5</b></span><span>Disparos recibidos: <b id="my-received">0</b></span></div>
+    <div class="score"><span>Ships afloat <b id="my-ships">5</b></span><span>Shots received <b id="my-received">0</b></span></div>
   </div>
   <div class="board-panel">
-    <h2>Flota enemiga</h2>
+    <h2>Enemy fleet</h2>
     <div class="board-grid" id="enemy-board"></div>
-    <div class="score"><span>Barcos enemigos: <b id="enemy-ships">5</b></span><span>Tus disparos: <b id="my-shots">0</b></span></div>
+    <div class="score"><span>Enemy ships <b id="enemy-ships">5</b></span><span>Your shots <b id="my-shots">0</b></span></div>
   </div>
   <div class="side-panel">
     <div class="card">
-      <h3>Estado</h3>
-      <div id="status-line">Conectando con el agente…</div>
+      <h3>Status</h3>
+      <div id="status-line">Connecting to the agent…</div>
     </div>
-    <button id="rematch-btn">🔄 Nueva partida</button>
+    <button id="rematch-btn">🔄 New game</button>
     <div class="card" style="flex:1">
-      <h3>Registro de combate</h3>
+      <h3>Combat log</h3>
       <div id="log"></div>
     </div>
   </div>
 </div>
 
-<div class="container" id="arena-mode" style="display:none">
-  <div class="board-panel">
-    <h2 id="arena-name-a">Jugador A</h2>
-    <div class="board-grid" id="arena-board-a"></div>
-  </div>
-  <div class="board-panel">
-    <h2 id="arena-name-b">Jugador B</h2>
-    <div class="board-grid" id="arena-board-b"></div>
-  </div>
-  <div class="side-panel">
-    <div class="card">
-      <h3>Estado de la arena</h3>
-      <div id="arena-status-line">Conectando…</div>
+<main id="arena-mode" data-view="match" hidden>
+  <header class="arena-topbar">
+    <div class="arena-brand">
+      <span class="arena-mark" aria-hidden="true"></span>
+      <div>
+        <h1>Battleship</h1>
+        <p>A2A 1.0</p>
+      </div>
     </div>
-    <button id="arena-new-btn">⚔️ Nueva batalla</button>
-    <div class="card" style="flex:1">
-      <h3>Registro en vivo</h3>
-      <div id="arena-log"></div>
-    </div>
+    <button id="arena-new-btn" type="button">New match</button>
+  </header>
+  <div class="arena-views" role="group" aria-label="Arena view">
+    <button type="button" data-arena-view="match" aria-pressed="true" aria-controls="arena-match">Match</button>
+    <button type="button" data-arena-view="trace" aria-pressed="false" aria-controls="arena-trace">A2A trace</button>
   </div>
-</div>
+  <div class="arena-layout">
+    <section class="arena-match" id="arena-match" aria-label="Match">
+      <div class="match-status">
+        <div class="match-status-line">
+          <strong id="arena-phase" role="status">Connecting…</strong>
+          <span id="arena-status-line"></span>
+        </div>
+        <progress id="arena-progress" value="0" max="1" aria-label="Turns played"></progress>
+      </div>
+      <div class="arena-boards">
+        <section class="fleet-panel" aria-labelledby="arena-name-a">
+          <div class="fleet-heading">
+            <h2 id="arena-name-a">Player A</h2>
+            <p id="arena-count-a">
+              Hits <strong id="arena-hits-a">0</strong>
+              <span aria-hidden="true">·</span>
+              Sunk <strong id="arena-sunk-a">0</strong>
+            </p>
+          </div>
+          <div class="board-space">
+            <div class="board-grid arena-grid" id="arena-board-a" role="img" aria-labelledby="arena-name-a" aria-describedby="arena-count-a"></div>
+          </div>
+        </section>
+        <section class="fleet-panel" aria-labelledby="arena-name-b">
+          <div class="fleet-heading">
+            <h2 id="arena-name-b">Player B</h2>
+            <p id="arena-count-b">
+              Hits <strong id="arena-hits-b">0</strong>
+              <span aria-hidden="true">·</span>
+              Sunk <strong id="arena-sunk-b">0</strong>
+            </p>
+          </div>
+          <div class="board-space">
+            <div class="board-grid arena-grid" id="arena-board-b" role="img" aria-labelledby="arena-name-b" aria-describedby="arena-count-b"></div>
+          </div>
+        </section>
+      </div>
+      <footer class="arena-footer">
+        <ul class="arena-legend" aria-label="Board legend">
+          <li><span class="legend-symbol miss" aria-hidden="true"></span>Miss</li>
+          <li><span class="legend-symbol hit" aria-hidden="true"></span>Hit</li>
+          <li><span class="legend-symbol sunk" aria-hidden="true"></span>Sunk</li>
+        </ul>
+        <p id="arena-last-shot"></p>
+      </footer>
+    </section>
+    <aside class="trace-panel" id="arena-trace" aria-labelledby="trace-title">
+      <div class="trace-header">
+        <h2 id="trace-title">A2A trace</h2>
+        <p>The referee calls each agent via <code>SendMessage</code>.</p>
+      </div>
+      <div class="trace-agents" id="trace-agents"></div>
+      <label class="trace-filter" for="trace-filter">
+        Agent <select id="trace-filter"><option value="">All</option></select>
+      </label>
+      <p class="trace-message" id="trace-connection" hidden></p>
+      <p class="trace-message" id="trace-empty">Connecting to the arena…</p>
+      <ol class="trace-list" id="trace-list" aria-label="A2A call history" tabindex="0"></ol>
+      <details class="arena-combat">
+        <summary>Combat log</summary>
+        <div id="arena-log"></div>
+      </details>
+    </aside>
+  </div>
+</main>
+
+<template id="trace-row-template">
+  <li>
+    <details>
+      <summary>
+        <span class="trace-row">
+          <span class="trace-route" data-trace-route></span>
+          <span class="trace-row-title">
+            <span data-trace-action></span>
+            <span class="trace-status" data-trace-status></span>
+          </span>
+        </span>
+      </summary>
+      <div class="trace-payload">
+        <code class="trace-method" data-trace-skill></code><br>
+        <code class="trace-endpoint" data-trace-endpoint></code>
+        <div class="trace-values">
+          <figure>
+            <figcaption>Skill parameters</figcaption>
+            <pre role="region" aria-label="Skill parameters" tabindex="0"><code data-trace-params></code></pre>
+          </figure>
+          <figure>
+            <figcaption>Agent response</figcaption>
+            <pre role="region" aria-label="Agent response" tabindex="0"><code data-trace-result></code></pre>
+          </figure>
+        </div>
+      </div>
+    </details>
+  </li>
+</template>
 
 <script>
 "use strict";
 
 // ---------------------------------------------------------------------
-// Constantes del juego (espejo de game.py)
+// Game constants from game.py
 // ---------------------------------------------------------------------
 const SIZE = 10;
 const FLEET = [
@@ -226,9 +497,10 @@ const ROWS = "ABCDEFGHIJ";
 const label = (r, c) => ROWS[r] + (c + 1);
 
 const MODE = new URLSearchParams(location.search).get("mode") === "arena" ? "arena" : "human";
+if (MODE === "arena") document.body.classList.add("arena-page");
 
 // ---------------------------------------------------------------------
-// Cliente A2A (JSON-RPC SendMessage, convención lite)
+// A2A client using the lite SendMessage format
 // ---------------------------------------------------------------------
 let rpcId = 0;
 async function skill(name, params = {}) {
@@ -250,22 +522,22 @@ async function skill(name, params = {}) {
     })
   });
   const data = await res.json();
-  if (data.error) throw new Error("Error A2A: " + JSON.stringify(data.error));
+  if (data.error) throw new Error("A2A error: " + JSON.stringify(data.error));
   const msg = (data.result && data.result.message) || {};
   const parts = msg.parts || [];
-  if (!parts.length) throw new Error("Respuesta A2A sin parts");
+  if (!parts.length) throw new Error("A2A response has no parts");
   return JSON.parse(parts[0].text);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------
-// Construcción de tableros en el DOM
+// Board rendering
 // ---------------------------------------------------------------------
 function buildBoard(containerId, onCellClick) {
   const grid = document.getElementById(containerId);
   grid.innerHTML = "";
-  grid.appendChild(document.createElement("div")); // esquina vacía
+  grid.appendChild(document.createElement("div")); // Empty corner above the row labels
   for (let c = 0; c < SIZE; c++) {
     const d = document.createElement("div");
     d.className = "coord";
@@ -291,7 +563,7 @@ function buildBoard(containerId, onCellClick) {
       cells.push(cell);
     }
   }
-  return cells; // indexado como r * SIZE + c
+  return cells; // Indexed by row * SIZE + column
 }
 
 function cellAt(cells, r, c) { return cells[r * SIZE + c]; }
@@ -312,7 +584,7 @@ function addLog(el, cls, text) {
 }
 
 // ---------------------------------------------------------------------
-// Flota local del jugador humano (colocación aleatoria en cliente)
+// Random fleet placement in the browser
 // ---------------------------------------------------------------------
 function placeLocalFleet() {
   const grid = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
@@ -338,7 +610,7 @@ function placeLocalFleet() {
 }
 
 // ---------------------------------------------------------------------
-// MODO 1: humano contra el agente
+// Human vs agent
 // ---------------------------------------------------------------------
 const human = {
   myCells: null,
@@ -393,10 +665,10 @@ async function humanNewGame() {
   human.logEl.innerHTML = "";
   renderMyFleet();
   human.enemyCells = buildBoard("enemy-board", onEnemyCellClick);
-  addLog(human.logEl, "sys", "Nueva partida. Tu flota está lista. ¡Dispara!");
-  humanSetStatus("Preparando al agente por A2A…");
+  addLog(human.logEl, "sys", "New game. Your fleet is ready. Fire when ready!");
+  humanSetStatus("Preparing the agent over A2A…");
   await skill("new_game");
-  humanSetStatus("Tu turno: haz clic en el tablero enemigo.");
+  humanSetStatus("Your turn. Choose a cell on the enemy board.");
 }
 
 async function onEnemyCellClick(r, c) {
@@ -404,7 +676,7 @@ async function onEnemyCellClick(r, c) {
   const key = r + "," + c;
   if (human.enemyShots.has(key)) return;
   human.lock = true;
-  humanSetStatus("Disparando a " + label(r, c) + " (A2A receive_shot)…");
+  humanSetStatus("Firing at " + label(r, c) + " (A2A receive_shot)…");
   try {
     const res = await skill("receive_shot", { row: r, col: c });
     if (res.already_shot) { human.lock = false; return; }
@@ -413,36 +685,36 @@ async function onEnemyCellClick(r, c) {
 
     if (res.result === "miss") {
       mark(human.enemyCells, r, c, "miss", "🌊");
-      addLog(human.logEl, "me", "Tú: " + label(r, c) + " — Agua");
+      addLog(human.logEl, "me", "You · " + label(r, c) + " · Miss");
     } else if (res.result === "hit") {
       mark(human.enemyCells, r, c, "hit", "💥");
-      addLog(human.logEl, "me", "Tú: " + label(r, c) + " — ¡Tocado! (" + res.ship + ")");
+      addLog(human.logEl, "me", "You · " + label(r, c) + " · Hit " + res.ship);
     } else if (res.result === "sunk") {
       for (const [rr, cc] of res.cells || [[r, c]]) mark(human.enemyCells, rr, cc, "sunk", "☠️");
       human.enemyShipsRemaining -= 1;
       document.getElementById("enemy-ships").textContent = human.enemyShipsRemaining;
-      addLog(human.logEl, "me", "Tú: " + label(r, c) + " — ¡Hundido " + res.ship + "!");
+      addLog(human.logEl, "me", "You · " + label(r, c) + " · Sank " + res.ship);
     }
 
     if (res.game_over) {
       human.over = true;
-      humanSetStatus("Partida terminada.");
-      addLog(human.logEl, "sys", "Has hundido toda la flota enemiga.");
-      showBanner(true, "🏆 ¡VICTORIA! Hundiste la flota del agente");
+      humanSetStatus("Game over.");
+      addLog(human.logEl, "sys", "You sank the enemy fleet.");
+      showBanner(true, "🏆 Victory! You sank the agent's fleet.");
       return;
     }
     await agentTurn();
   } catch (err) {
     humanSetStatus("Error: " + err.message);
-    addLog(human.logEl, "sys", "Error A2A: " + err.message);
+    addLog(human.logEl, "sys", "A2A error: " + err.message);
   } finally {
     human.lock = false;
   }
 }
 
 async function agentTurn() {
-  humanSetStatus("Turno del agente (A2A next_shot)…");
-  await sleep(450); // pausa dramática mínima
+  humanSetStatus("Agent's turn (A2A next_shot)…");
+  await sleep(450);
   const shot = await skill("next_shot");
   const r = shot.row, c = shot.col;
 
@@ -455,19 +727,19 @@ async function agentTurn() {
     if (result === "sunk") sunkShip = ship;
   }
 
-  // Pintar en mi tablero
+  // Mark the shot on the player's board
   if (result === "miss") {
     mark(human.myCells, r, c, "miss", "🌊");
-    addLog(human.logEl, "foe", "Agente: " + label(r, c) + " — Agua");
+    addLog(human.logEl, "foe", "Agent · " + label(r, c) + " · Miss");
   } else if (result === "hit") {
     mark(human.myCells, r, c, "hit", "💥");
-    addLog(human.logEl, "foe", "Agente: " + label(r, c) + " — ¡Tocado tu " + shipName + "!");
+    addLog(human.logEl, "foe", "Agent · " + label(r, c) + " · Hit your " + shipName);
   } else {
     for (const [rr, cc] of sunkShip.cells) mark(human.myCells, rr, cc, "sunk", "☠️");
-    addLog(human.logEl, "foe", "Agente: " + label(r, c) + " — ¡Hundió tu " + shipName + "!");
+    addLog(human.logEl, "foe", "Agent · " + label(r, c) + " · Sank your " + shipName);
   }
 
-  // Informar al agente del resultado (para su estrategia)
+  // Report the result so the agent can update its strategy
   await skill("report_shot_result", { row: r, col: c, result: result, ship: shipName || "" });
 
   const status = await skill("status");
@@ -476,108 +748,240 @@ async function agentTurn() {
 
   if (status.ships_remaining === 0) {
     human.over = true;
-    humanSetStatus("Partida terminada.");
-    showBanner(false, "☠️ DERROTA — El agente hundió tu flota");
-    addLog(human.logEl, "sys", "El agente ha hundido toda tu flota.");
+    humanSetStatus("Game over.");
+    showBanner(false, "☠️ Defeat. The agent sank your fleet.");
+    addLog(human.logEl, "sys", "The agent sank your fleet.");
     return;
   }
-  humanSetStatus("Tu turno: haz clic en el tablero enemigo.");
+  humanSetStatus("Your turn. Choose a cell on the enemy board.");
 }
 
 // ---------------------------------------------------------------------
-// MODO 2: arena agente vs agente (espectador)
+// Agent vs agent arena
 // ---------------------------------------------------------------------
 const arena = {
+  root: document.getElementById("arena-mode"),
   cellsA: null,
   cellsB: null,
   logEl: null,
-  renderedLog: 0
+  renderedLog: 0,
+  matchId: null,
+  polling: false,
+  traceList: document.getElementById("trace-list"),
+  traceFilter: document.getElementById("trace-filter"),
+  traceRows: new Map()
 };
+const traceActions = {
+  new_game: "Set up fleet",
+  next_shot: "Choose a shot",
+  receive_shot: "Receive a shot",
+  report_shot_result: "Record shot result"
+};
+const shotOutcomes = { miss: "Miss", hit: "Hit", sunk: "Sunk" };
 
-function paintArenaBoard(cells, matrix) {
+function selectArenaView(view) {
+  arena.root.dataset.view = view;
+  for (const button of arena.root.querySelectorAll("[data-arena-view]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.arenaView === view));
+  }
+  if (view === "trace") arena.traceList.scrollTop = arena.traceList.scrollHeight;
+}
+
+function arenaMatchChanged(state) {
+  if (arena.matchId === state.match_id) return;
+  arena.matchId = state.match_id;
+  arena.renderedLog = 0;
+  arena.logEl.replaceChildren();
+  arena.traceList.replaceChildren();
+  arena.traceRows.clear();
+
+  const selected = arena.traceFilter.value;
+  arena.traceFilter.replaceChildren(new Option("All", ""), ...state.players.map((name) => new Option(name, name)));
+  if (state.players.includes(selected)) arena.traceFilter.value = selected;
+
+  const links = document.getElementById("trace-agents");
+  links.replaceChildren();
+  for (const player of state.players) {
+    const card = state.agents?.[player]?.card_url;
+    if (!card) continue;
+    const link = document.createElement("a");
+    link.href = card;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Agent Card · " + player;
+    links.append(link);
+  }
+}
+
+function filterArenaTrace() {
+  const player = arena.traceFilter.value;
+  let visible = 0;
+  for (const row of arena.traceRows.values()) {
+    row.hidden = Boolean(player && row.dataset.player !== player);
+    if (!row.hidden) visible++;
+  }
+  const empty = document.getElementById("trace-empty");
+  empty.hidden = visible > 0;
+  empty.textContent = player ? "No calls for " + player + " yet." : "Waiting for the first A2A call…";
+}
+
+function traceStatus(entry) {
+  const states = { pending: "In progress", rejected: "Rejected", error: "Failed", canceled: "Canceled", ok: "Responded" };
+  let text = states[entry.status];
+  if (entry.status === "ok" && entry.skill === "next_shot" && Number.isInteger(entry.result?.row)) {
+    text = label(entry.result.row, entry.result.col);
+    if (entry.result.source === "gemini") text += " · Gemini";
+    if (entry.result.source === "hunter") text += " · Hunter fallback";
+  }
+  if (entry.status === "ok" && entry.skill === "receive_shot") {
+    text = shotOutcomes[entry.result?.result] || text;
+  }
+  return entry.duration_ms == null ? text : text + " · " + entry.duration_ms + " ms";
+}
+
+function paintArenaTrace(state) {
+  const entries = state.trace ?? [];
+  const ids = new Set(entries.map((entry) => entry.id));
+  const list = arena.traceList;
+  const follow = list.scrollHeight - list.clientHeight - list.scrollTop < 24;
+  for (const [id, row] of arena.traceRows) {
+    if (ids.has(id)) continue;
+    if (row.contains(document.activeElement)) arena.traceFilter.focus();
+    row.remove();
+    arena.traceRows.delete(id);
+  }
+  for (const entry of entries) {
+    let row = arena.traceRows.get(entry.id);
+    if (!row) {
+      row = document.getElementById("trace-row-template").content.firstElementChild.cloneNode(true);
+      row.dataset.player = entry.player;
+      const turn = entry.turn ? "Turn " + entry.turn : "Setup";
+      row.querySelector("[data-trace-route]").textContent = turn + " · " + entry.player;
+      row.querySelector("[data-trace-action]").textContent = traceActions[entry.skill] || entry.skill;
+      row.querySelector("[data-trace-skill]").textContent = "SendMessage · " + entry.skill;
+      const endpoint = state.agents?.[entry.player]?.endpoint;
+      row.querySelector("[data-trace-endpoint]").textContent =
+        (endpoint ? "POST " + endpoint + " · " : "") + "A2A-Version: 1.0";
+      row.querySelector("[data-trace-params]").textContent = JSON.stringify(entry.params, null, 2);
+      list.append(row);
+      arena.traceRows.set(entry.id, row);
+    }
+    if (row.dataset.status === entry.status) continue;
+    row.dataset.status = entry.status;
+    row.querySelector("[data-trace-status]").textContent = traceStatus(entry);
+    row.querySelector("[data-trace-result]").textContent =
+      entry.result !== undefined ? JSON.stringify(entry.result, null, 2) : entry.error || traceStatus(entry);
+  }
+  filterArenaTrace();
+  if (follow) list.scrollTop = list.scrollHeight;
+}
+
+function paintArenaBoard(cells, matrix, lastShot) {
   for (let r = 0; r < SIZE; r++) {
     for (let c = 0; c < SIZE; c++) {
-      const v = matrix[r][c];
+      const outcome = matrix[r][c];
       const cell = cellAt(cells, r, c);
-      if (!v) {
-        if (cell.textContent) { cell.className = "cell"; cell.textContent = ""; }
-        continue;
-      }
-      const kind = v === "miss" ? "miss" : v === "hit" ? "hit" : "sunk";
-      const icon = v === "miss" ? "🌊" : v === "hit" ? "💥" : "☠️";
-      if (cell.textContent !== icon) {
-        cell.className = "cell " + kind + " flash";
-        cell.textContent = icon;
-      }
+      let classes = outcome ? "cell " + outcome : "cell";
+      if (lastShot?.row === r && lastShot?.col === c) classes += " last-shot";
+      if (cell.className !== classes) cell.className = classes;
     }
   }
 }
 
+function paintArenaMatch(state) {
+  const players = state.players;
+  const lastShot = (state.trace ?? []).findLast((entry) => entry.skill === "receive_shot" && entry.status === "ok");
+  for (const [index, suffix] of ["a", "b"].entries()) {
+    const player = players[index];
+    const cells = index === 0 ? arena.cellsA : arena.cellsB;
+    const highlight = lastShot?.player === player ? lastShot.params : null;
+    const score = state.scores?.[player];
+    document.getElementById("arena-name-" + suffix).textContent = player;
+    document.getElementById("arena-hits-" + suffix).textContent = score?.hits ?? "—";
+    document.getElementById("arena-sunk-" + suffix).textContent = score?.sunk ?? "—";
+    paintArenaBoard(cells, state.boards[player], highlight);
+  }
+
+  let phase = "In play";
+  if (state.status === "starting") phase = "Setting up";
+  if (state.status === "failed") phase = "Match interrupted";
+  if (state.status === "finished") phase = state.winner ? state.winner + " wins" : "Draw";
+  const phaseLabel = document.getElementById("arena-phase");
+  if (phaseLabel.textContent !== phase) phaseLabel.textContent = phase;
+  document.getElementById("arena-status-line").textContent = "Turn " + state.turn;
+  const progress = document.getElementById("arena-progress");
+  progress.max = state.max_turns || Math.max(1, state.turn);
+  progress.value = state.turn;
+
+  let footer = "Waiting for the first shot";
+  if (lastShot) {
+    const attacker = players.find((name) => name !== lastShot.player);
+    footer = attacker + " · " + label(lastShot.params.row, lastShot.params.col) + " · " + shotOutcomes[lastShot.result.result];
+  }
+  document.getElementById("arena-last-shot").textContent = footer;
+}
+
 async function arenaPoll() {
+  if (arena.polling) return;
+  arena.polling = true;
+  const connection = document.getElementById("trace-connection");
   try {
-    const res = await fetch("/arena/state");
-    // Human-mode agent (agent.py) serves this same HTML but has no /arena/* routes.
-    // Arena endpoints live only on arena.py (default http://localhost:8793/?mode=arena).
+    const res = await fetch("/arena/state", { cache: "no-store" });
     if (!res.ok) {
-      const hint = res.status === 404
-        ? "Esta página no es el servidor de arena. Arranca `python arena.py` y abre http://localhost:8793/?mode=arena (no uses el puerto del agente solo)."
-        : "HTTP " + res.status + " al pedir /arena/state";
-      document.getElementById("arena-status-line").textContent = hint;
-      return;
+      throw new Error(res.status === 404 ? "The arena is unavailable on this port." : "HTTP " + res.status);
     }
     const st = await res.json();
-    const [a, b] = st.players;
-    document.getElementById("arena-name-a").textContent = "🛡️ " + a;
-    document.getElementById("arena-name-b").textContent = "🛡️ " + b;
-    paintArenaBoard(arena.cellsA, st.boards[a]);
-    paintArenaBoard(arena.cellsB, st.boards[b]);
+    connection.hidden = true;
+    arenaMatchChanged(st);
+    paintArenaMatch(st);
+    paintArenaTrace(st);
 
-    const line = st.status === "finished"
-      ? (st.winner ? "Finalizada — ganador: " + st.winner : "Finalizada — empate")
-      : "Turno " + st.turn + " — combatiendo por A2A…";
-    document.getElementById("arena-status-line").textContent = line;
-
-    // Log incremental
+    // Append new combat log entries
     for (; arena.renderedLog < st.log.length; arena.renderedLog++) {
       addLog(arena.logEl, "", st.log[arena.renderedLog]);
     }
     if (arena.renderedLog > st.log.length) arena.renderedLog = st.log.length;
 
-    if (st.status === "finished" && st.winner) {
-      showBanner(true, "🏆 " + st.winner + " gana la batalla");
-    } else if (st.status === "finished") {
-      showBanner(false, "Empate — límite de turnos");
-    } else {
-      hideBanner();
-    }
   } catch (err) {
-    document.getElementById("arena-status-line").textContent =
-      "No se pudo contactar la arena: " + err.message +
-      " — ¿está corriendo `python arena.py`? Abre http://localhost:8793/?mode=arena";
+    document.getElementById("arena-phase").textContent = "Disconnected";
+    document.getElementById("arena-status-line").textContent = "Could not reach the arena. " + err.message;
+    connection.textContent = "Waiting to reconnect and update the trace.";
+    connection.hidden = false;
+    document.getElementById("trace-empty").hidden = true;
+  } finally {
+    arena.polling = false;
   }
 }
 
-async function arenaNewBattle() {
-  hideBanner();
-  arena.logEl.innerHTML = "";
-  arena.renderedLog = 0;
-  for (const cells of [arena.cellsA, arena.cellsB]) {
-    for (const cell of cells) { cell.className = "cell"; cell.textContent = ""; }
+async function arenaNewBattle(event) {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const res = await fetch("/arena/new", { method: "POST" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    await arenaPoll();
+  } catch (err) {
+    document.getElementById("arena-phase").textContent = "Could not start the match";
+    document.getElementById("arena-status-line").textContent = "Could not start the match. " + err.message;
+  } finally {
+    button.disabled = false;
   }
-  await fetch("/arena/new", { method: "POST" });
 }
 
 // ---------------------------------------------------------------------
-// Arranque
+// Initialize the selected mode
 // ---------------------------------------------------------------------
 window.addEventListener("DOMContentLoaded", () => {
   if (MODE === "arena") {
-    document.getElementById("human-mode").style.display = "none";
-    document.getElementById("arena-mode").style.display = "flex";
+    arena.root.hidden = false;
     arena.cellsA = buildBoard("arena-board-a", null);
     arena.cellsB = buildBoard("arena-board-b", null);
     arena.logEl = document.getElementById("arena-log");
     document.getElementById("arena-new-btn").addEventListener("click", arenaNewBattle);
+    arena.traceFilter.addEventListener("change", filterArenaTrace);
+    for (const button of arena.root.querySelectorAll("[data-arena-view]")) {
+      button.addEventListener("click", () => selectArenaView(button.dataset.arenaView));
+    }
     arenaPoll();
     setInterval(arenaPoll, 800);
   } else {
@@ -587,8 +991,8 @@ window.addEventListener("DOMContentLoaded", () => {
       humanNewGame().catch((e) => humanSetStatus("Error: " + e.message));
     });
     humanNewGame().catch((e) => {
-      humanSetStatus("No se pudo contactar con el agente: " + e.message);
-      addLog(human.logEl, "sys", "¿Está el agente en marcha? python agent.py");
+      humanSetStatus("Could not reach the agent. " + e.message);
+      addLog(human.logEl, "sys", "Start the agent with python agent.py.");
     });
   }
 });

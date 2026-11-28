@@ -3,11 +3,7 @@
 [![npm](https://img.shields.io/npm/v/a2a-lite?label=npm&logo=npm&logoColor=white)](https://www.npmjs.com/package/a2a-lite)
 [![GitHub](https://img.shields.io/badge/GitHub-a2a--lite-blue?logo=github)](https://github.com/xvierd/a2a-lite)
 
-> **A2A Lite is designed for learning and prototyping.** It's the friendly on-ramp to Google's A2A Protocol — get familiar with agent-to-agent concepts with minimal boilerplate before diving into the full [a2aproject/a2a-js](https://github.com/a2aproject/a2a-js) SDK. Perfect for courses, POCs, and demos.
-
-**Build A2A agents in 8 lines. Add features when you need them.**
-
-Wraps the official [@a2a-js/sdk](https://github.com/a2aproject/a2a-js) with a simple API and tested A2A 1.0 JSON-RPC/HTTP+JSON interoperability.
+**A2A Lite is an educational wrapper for learning A2A and building proofs of concept.** It provides a small API over the official TypeScript SDK. Use the official specification and SDK as the reference for protocol behavior and production integrations. [A2A specification](https://a2a-protocol.org/v1.0.1/specification/) · [Official TypeScript SDK](https://github.com/a2aproject/a2a-js)
 
 > **v1.3.0 — A2A Protocol v1.0.** Uses the official [`@a2a-js/sdk 1.3.0`](https://github.com/a2aproject/a2a-js/releases/tag/v1.3.0). The latest protocol specification is [v1.0.1](https://github.com/a2aproject/A2A/releases/tag/v1.0.1); the wire version remains `1.0`.
 > - The server exposes JSON-RPC and REST (HTTP+JSON). The Lite client uses JSON-RPC. Both support SSE. The discovery card lives at `/.well-known/agent-card.json`.

@@ -94,32 +94,3 @@ jobs:
         run: |
           npm install --package-lock=false
           npm run typecheck
-
-  java:
-    name: Java JDK ${{ matrix.java-version }}
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: packages/java
-    strategy:
-      fail-fast: false
-      matrix:
-        java-version: [17, 21]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK ${{ matrix.java-version }}
-        uses: actions/setup-java@v4
-        with:
-          java-version: ${{ matrix.java-version }}
-          distribution: temurin
-          cache: gradle
-
-      - name: Verify Gradle wrapper is present
-        run: test -f gradle/wrapper/gradle-wrapper.jar
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
-
-      - name: Build and test
-        run: ./gradlew test compileExamples --no-daemon

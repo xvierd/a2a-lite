@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offer negotiation · A2A Lite</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/negotiation.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#title">Skip to negotiation</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">⇄</span>A2A Lite</a>
+      <nav aria-label="Demos"><a href="/" aria-current="page">Negotiation</a><a href="/approval">Approval</a></nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <header class="intro">
+      <div>
+        <h1 id="title" tabindex="-1">Offer negotiation</h1>
+      </div>
+      <span class="status" id="phase" data-status="ready">Ready</span>
+    </header>
+
+    <form class="form-bar" id="negotiation-form">
+      <label class="item-field">Item
+        <input name="item" value="GPU compute block" maxlength="80" required>
+      </label>
+      <label>Opening price (USD)
+        <input name="opening_price" type="number" min=".01" max="1000000" step=".01" value="8000" required>
+      </label>
+      <label>Budget (USD)
+        <input name="budget" type="number" min=".01" max="1000000" step=".01" value="4800" required>
+      </label>
+      <button class="primary" type="submit" id="start">Start negotiation <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="error" id="error" role="alert"></p>
+
+    <div class="pane-switch" role="group" aria-label="Negotiation view">
+      <button type="button" data-show="work" aria-pressed="true" aria-controls="work">Offers</button>
+      <button type="button" data-show="trace" aria-pressed="false" aria-controls="trace">A2A trace</button>
+    </div>
+
+    <div class="workspace" data-pane="work">
+      <section class="panel work-panel" id="work">
+        <header class="panel-header">
+          <div>
+            <h2>Offer stream</h2>
+            <p id="offer-count">0 of 6 offers</p>
+          </div>
+          <span class="key"><i aria-hidden="true"></i><span id="budget-marker">Buyer budget</span></span>
+        </header>
+        <progress class="progress" id="progress" value="0" max="6" aria-label="Offers received"></progress>
+        <table class="offer-table">
+          <caption class="sr-only">Proposals and the buyer's review</caption>
+          <thead>
+            <tr>
+              <th scope="col">Offer</th>
+              <th scope="col">Price</th>
+              <th scope="col">Price vs. budget</th>
+              <th scope="col">Review</th>
+            </tr>
+          </thead>
+          <tbody id="offer-rows"></tbody>
+        </table>
+        <div class="result" id="result" data-status="ready" role="status">
+          <div>
+            <p class="eyebrow" id="result-label">Decision</p>
+            <p class="result-value" id="result-value">Waiting for offers</p>
+          </div>
+          <p id="result-detail">The review agent accepts the first offer within budget.</p>
+        </div>
+      </section>
+
+      <aside class="panel trace-panel" id="trace" aria-labelledby="trace-title">
+        <header class="panel-header">
+          <div><h2 id="trace-title">A2A trace</h2><p>JSON-RPC over HTTP · SSE</p></div>
+          <span class="protocol">1.0</span>
+        </header>
+        <div class="agent-links">
+          <a href="/cards/review" target="_blank" rel="noopener">Review card <span aria-hidden="true">↗</span></a>
+          <a href="/cards/proposal" target="_blank" rel="noopener">Proposal card <span aria-hidden="true">↗</span></a>
+        </div>
+        <ul class="call-list" role="list" id="calls"></ul>
+        <p class="trace-empty" id="trace-empty">Send a request to see calls and events.</p>
+        <ol class="trace-log" role="list" id="events" aria-label="Agent events"></ol>
+      </aside>
+    </div>
+  </main>
+
+  <template id="offer-row">
+    <tr>
+      <th scope="row" data-round></th>
+      <td class="money" data-price>—</td>
+      <td><span class="bar-track" aria-hidden="true"><span class="bar"></span></span></td>
+      <td><span class="offer-state" data-review>Pending</span></td>
+    </tr>
+  </template>
+</body>
+</html>

@@ -155,18 +155,12 @@ def test_failed_task(peer, legacy, streaming):
         assert_failure(events)
 
 
-def test_ambiguous_text(peer, language):
+def test_ambiguous_text(peer):
     for events in asyncio.run(run_turn(peer, False, PLAIN, True)):
-        if language == "java":
-            diagnostic = assert_failure(events)
-            expected_type = "SkillNotFoundException"
-        else:
-            # These runtimes preserve selection diagnostics as an ordinary Message.
-            (diagnostic,) = texts(events)
-            assert_message(events, diagnostic)
-            expected_type = "SkillNotFoundError"
+        (diagnostic,) = texts(events)
+        assert_message(events, diagnostic)
         detail = json.loads(diagnostic)
-        assert detail["type"] == expected_type
+        assert detail["type"] == "SkillNotFoundError"
         assert "Unknown skill" in detail["error"]
         assert {"greet", "stream", "fail"} <= set(detail["available_skills"])
 

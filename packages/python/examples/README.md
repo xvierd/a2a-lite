@@ -29,7 +29,7 @@ The [learning-to-production example](../../../examples/python/12_production_path
 | 17 | [17_llm_bedrock.py](17_llm_bedrock.py) | AWS Bedrock-powered agent | LLM decorators, Bedrock |
 | 18 | [18_per_task_push.py](18_per_task_push.py) | Per-task push notifications via webhook | Push notifications |
 | 19 | [19_capability_negotiation.py](19_capability_negotiation.py) | Capability negotiation via discovery | Discovery, TaskHandle |
-| 20 | [20_streaming_negotiation.py](20_streaming_negotiation.py) | Streaming negotiation between agents | Streaming, delegate |
+| 20 | [20_streaming_negotiation.py](20_streaming_negotiation.py) | Streaming negotiation between agents with a [browser UI](live_demos/README.md) | Streaming, delegate |
 
 ## Running Examples
 

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Human approval · A2A Lite</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/approval.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#title">Skip to approval</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">⇄</span>A2A Lite</a>
+      <nav aria-label="Demos"><a href="/">Negotiation</a><a href="/approval" aria-current="page">Approval</a></nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <header class="intro">
+      <h1 id="title" tabindex="-1">Human approval</h1>
+      <span class="status" id="phase" data-status="ready">Ready</span>
+    </header>
+    <p class="error" id="error" role="alert"></p>
+
+    <div class="pane-switch" role="group" aria-label="Approval view">
+      <button type="button" data-show="work" aria-pressed="true" aria-controls="work">Review</button>
+      <button type="button" data-show="trace" aria-pressed="false" aria-controls="trace">A2A trace</button>
+    </div>
+
+    <div class="workspace" data-pane="work">
+      <section class="panel work-panel" id="work">
+        <header class="panel-header">
+          <h2>Document review</h2>
+          <button class="secondary" type="button" id="new-review" hidden>New review</button>
+        </header>
+
+        <ol class="steps" id="steps" role="list" aria-label="Review progress">
+          <li><span aria-hidden="true">1</span>Submit</li>
+          <li><span aria-hidden="true">2</span>Human decision</li>
+          <li><span aria-hidden="true">3</span>Complete</li>
+        </ol>
+
+        <form class="document-form" id="draft-form">
+          <label>Document title
+            <input name="title" value="Canary rollout checklist" maxlength="80" required>
+          </label>
+          <label>Draft
+            <textarea name="body" rows="4" maxlength="600" required>Roll out the new API to 5% of requests.
+Hold the canary for 30 minutes.
+Roll back if the error rate exceeds 1%.</textarea>
+          </label>
+          <button class="primary" type="submit">Submit for review <span aria-hidden="true">→</span></button>
+        </form>
+
+        <div id="review-document" hidden>
+          <dl class="task-fields">
+            <div><dt>Task ID</dt><dd><code id="task-id"></code></dd></div>
+            <div><dt>A2A state</dt><dd><code id="task-state"></code></dd></div>
+          </dl>
+          <article class="document">
+            <h3 id="document-title"></h3>
+            <p id="document-body"></p>
+          </article>
+
+          <form class="document-form decision-form" id="decision-form">
+            <h3 id="decision-title" tabindex="-1">Your decision</h3>
+            <label>Review note (optional)
+              <input name="note" maxlength="240" placeholder="Add feedback for the document author">
+            </label>
+            <div class="decision-buttons">
+              <button class="primary" type="submit" name="decision" value="approve">Approve</button>
+              <button class="secondary" type="submit" name="decision" value="revise">Request changes</button>
+              <button class="secondary" type="submit" name="decision" value="reject">Reject</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="result" id="result" data-status="ready" role="status">
+          <div>
+            <p class="eyebrow">Review outcome</p>
+            <p class="result-value" id="result-value">Waiting for a draft</p>
+          </div>
+          <p id="result-detail"></p>
+        </div>
+      </section>
+
+      <aside class="panel trace-panel" id="trace" aria-labelledby="trace-title">
+        <header class="panel-header">
+          <div><h2 id="trace-title">A2A trace</h2><p>JSON-RPC over HTTP</p></div>
+          <span class="protocol">1.0</span>
+        </header>
+        <div class="agent-links">
+          <a href="/cards/approval" target="_blank" rel="noopener">Document review card <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="trace-empty" id="trace-empty">Submit a draft to see its A2A task and calls.</p>
+        <ol class="trace-log approval-log" role="list" id="events" aria-label="Task calls"></ol>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
