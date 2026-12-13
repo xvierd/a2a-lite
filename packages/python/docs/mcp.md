@@ -17,7 +17,7 @@ from a2a_lite.mcp import MCPClient
 agent = Agent(name="Research Agent", description="Uses MCP tools")
 
 # Register MCP servers
-agent.add_mcp_server("http://localhost:5001")
+agent.add_mcp_server("http://localhost:5001/mcp")
 
 @agent.skill("research")
 async def research(query: str, mcp: MCPClient) -> str:
@@ -32,6 +32,8 @@ async def research(query: str, mcp: MCPClient) -> str:
 3. A2A Lite automatically injects an `MCPClient` instance
 4. Use `mcp.call_tool()`, `mcp.list_tools()`, `mcp.read_resource()`
 
+Use the server's MCP endpoint, typically `http://localhost:5001/mcp` for Streamable HTTP or `http://localhost:5001/sse` for legacy SSE. A skill's injected client is scoped to its invocation and closed when the handler returns, fails or is cancelled. For direct use, open `async with MCPClient([url]) as mcp:` so the SDK transports close with the client.
+
 ## MCPClient API
 
 ### `call_tool(tool_name, server_url=None, **kwargs)`
@@ -40,7 +42,7 @@ Call an MCP tool by name. If no `server_url` is specified, searches all register
 
 ```python
 result = await mcp.call_tool("web_search", query="A2A protocol")
-result = await mcp.call_tool("calculator", server_url="http://math:5001", expression="2+2")
+result = await mcp.call_tool("calculator", server_url="http://math:5001/mcp", expression="2+2")
 ```
 
 ### `list_tools(server_url=None)`
@@ -66,8 +68,8 @@ content = await mcp.read_resource("file:///docs/readme.md")
 You can register multiple MCP servers. `call_tool` will search all of them:
 
 ```python
-agent.add_mcp_server("http://localhost:5001")  # Search tools
-agent.add_mcp_server("http://localhost:5002")  # Database tools
+agent.add_mcp_server("http://localhost:5001/mcp")  # Search tools
+agent.add_mcp_server("http://localhost:5002/mcp")  # Database tools
 
 @agent.skill("research")
 async def research(query: str, mcp: MCPClient) -> str:

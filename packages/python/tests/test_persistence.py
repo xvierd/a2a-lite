@@ -480,13 +480,22 @@ async def test_durable_task_continuation_keeps_identity_and_rejects_other_owner(
             headers={"A2A-Version": "1.0", "X-API-Key": "key"},
         ) as client,
     ):
-        initial = (await client.post("/", json=payload())).json()["result"]["task"]
+        first = payload()
+        initial = (await client.post("/", json=first)).json()["result"]["task"]
         assert initial["status"]["state"] == "TASK_STATE_" + paused_state.upper().replace("-", "_")
         with pytest.raises(ExecutionLeaseLostError):
             await executions[0].checkpoint({"stale": True})
         async with app.state.runtime.backend.engine.begin() as conn:
             await conn.execute(update(app.state.runtime.backend.executions).values(lease_until=0))
         assert await app.state.runtime.backend.recovery.claim() is None  # paused tasks await new input
+        # The SDK saves each incoming message with the previous pause still
+        # present. A genuine second pause from the skill must still take effect.
+        follow_up = payload()
+        follow_up["params"]["message"]["taskId"] = initial["id"]
+        paused_again = (await client.post("/", json=follow_up)).json()["result"]["task"]
+        assert paused_again["status"]["state"] == initial["status"]["state"]
+        with pytest.raises(ExecutionLeaseLostError):
+            await executions[1].checkpoint({"stale": True})
         continuation = payload()
         continuation["params"]["message"].update(
             taskId=initial["id"],
@@ -504,43 +513,66 @@ async def test_durable_task_continuation_keeps_identity_and_rejects_other_owner(
         assert (final["id"], final["contextId"]) == (initial["id"], initial["contextId"])
         assert final["status"]["state"] == "TASK_STATE_COMPLETED"
         assert final["artifacts"][-1]["parts"][0]["text"] == "accepted"
-        assert calls == [initial["id"], initial["id"]]
-        assert executions[0].fence != executions[1].fence
+        assert calls == [initial["id"]] * 3
+        assert len({execution.fence for execution in executions}) == 3
+        get = {
+            "jsonrpc": "2.0",
+            "id": "get",
+            "method": "GetTask",
+            "params": {"id": initial["id"], "historyLength": 50},
+        }
+        stored = (await client.post("/", json=get)).json()["result"]
+        assert [message["messageId"] for message in stored["history"] if message["role"] == "ROLE_USER"] == [
+            request["params"]["message"]["messageId"] for request in (first, follow_up, continuation)
+        ]
         with pytest.raises(ExecutionLeaseLostError):
             await executions[0].checkpoint({"stale": True})
         assert "error" in (await client.post("/", json=continuation)).json()
 
 
-async def test_shutdown_bounds_resistant_recovery_runner_and_shutdown_hook(config):
+def shutdown_lifecycle(backend, *hooks):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
+    from a2a_lite.runtime import RuntimeLifecycle, RuntimeState
+
+    state = RuntimeState(RuntimeConfig(shutdown_timeout=0.03))
+    return RuntimeLifecycle(SimpleNamespace(_on_shutdown=hooks), SimpleNamespace(aclose=AsyncMock()), state, backend)
+
+
+async def enter_shutdown_lease(backend):
     from a2a.server.agent_execution import RequestContext
     from a2a.types import Message, Part, SendMessageRequest
 
+    request = SendMessageRequest(message=Message(message_id=str(uuid4()), role=1, parts=[Part(text="work")]))
+    return await backend.recovery.enter(
+        RequestContext(context(), request=request, task_id=str(uuid4()), context_id=str(uuid4())), True
+    )
+
+
+async def test_shutdown_bounds_resistant_recovery_runner_and_shutdown_hook(config, caplog):
     from a2a_lite.recovery import ExecutionLeaseLostError
-    from a2a_lite.runtime import RuntimeLifecycle, RuntimeState
 
     await config.migrate()
     backend = config.build()
     await backend.start()
     release = asyncio.Event()
     started = asyncio.Event()
+    runner_cancelled = asyncio.Event()
+    hook_cancelled = asyncio.Event()
+    hook_finished = asyncio.Event()
     refused = []
     lease_holder = []
 
     async def resistant_runner():
-        request = SendMessageRequest(message=Message(message_id=str(uuid4()), role=1, parts=[Part(text="work")]))
-        lease = await backend.recovery.enter(
-            RequestContext(context(), request=request, task_id=str(uuid4()), context_id=str(uuid4())), True
-        )
+        lease = await enter_shutdown_lease(backend)
         lease_holder.append(lease)
         started.set()
         while not release.is_set():
             try:
                 await release.wait()
             except asyncio.CancelledError:
-                continue
+                runner_cancelled.set()
         with pytest.raises(ExecutionLeaseLostError):
             await lease.checkpoint({"too_late": True})
         refused.append(True)
@@ -550,20 +582,24 @@ async def test_shutdown_bounds_resistant_recovery_runner_and_shutdown_hook(confi
             try:
                 await release.wait()
             except asyncio.CancelledError:
-                continue
+                hook_cancelled.set()
+        hook_finished.set()
 
     runner = asyncio.create_task(resistant_runner())
     backend.recovery._runners.add(runner)
-    await started.wait()
-    state = RuntimeState(RuntimeConfig(shutdown_timeout=0.03))
-    lifecycle = RuntimeLifecycle(
-        SimpleNamespace(_on_shutdown=[resistant_hook]), SimpleNamespace(aclose=AsyncMock()), state, backend
-    )
+    lifecycle = shutdown_lifecycle(backend, resistant_hook)
     try:
+        await asyncio.wait_for(started.wait(), 1)
         await asyncio.wait_for(lifecycle.stop(), 0.5)
-        assert state.uncooperative >= 1
+        assert lifecycle.state.uncooperative >= 1
+        # Slow storage may outlast the grace period. Only an explicitly
+        # reported timeout permits stop to return before the commit.
+        if not backend._closing.done():
+            assert "Persistence shutdown timed out" in caplog.text
+        assert await asyncio.wait_for(asyncio.shield(backend._closing), 1) >= 1
+        assert runner_cancelled.is_set() and hook_cancelled.is_set()
         assert not runner.done()
-        # The old token is revoked before pool disposal or returning shutdown.
+        assert not hook_finished.is_set()
         async with backend.engine.connect() as conn:
             row = (await conn.execute(select(backend.executions))).mappings().one()
             assert row["fence"] != lease_holder[0].fence
@@ -571,9 +607,79 @@ async def test_shutdown_bounds_resistant_recovery_runner_and_shutdown_hook(confi
     finally:
         release.set()
         await asyncio.wait_for(runner, 1)
-        await asyncio.sleep(0)
+        await asyncio.wait_for(hook_finished.wait(), 1)
         await backend.engine.dispose()
     assert refused == [True]
+
+
+@pytest.mark.parametrize("transferred", [False, True])
+async def test_shutdown_timeout_keeps_revocation_until_commit_before_pool_disposal(config, caplog, transferred):
+    from a2a_lite.recovery import ExecutionLeaseLostError
+
+    await config.migrate()
+    backend = config.build()
+    await backend.start()
+    lease = await enter_shutdown_lease(backend)
+    fence = str(uuid4()) if transferred else lease.fence
+    lifecycle = shutdown_lifecycle(backend)
+    pool = backend.engine.pool
+    table = backend.executions
+    try:
+        # Hold the write lock until stop returns. The revocation cannot commit
+        # within the grace period, regardless of scheduling or database speed.
+        async with backend.engine.begin() as conn:
+            await conn.execute(update(table).where(table.c.task_id == lease.task_id).values(fence=fence))
+            await asyncio.wait_for(lifecycle.stop(), 0.5)
+            assert lifecycle.state.uncooperative >= 1
+            assert "Persistence shutdown timed out" in caplog.text
+            assert not backend._closing.done()
+            assert backend.engine.pool is pool
+            with pytest.raises(ExecutionLeaseLostError, match="Runtime is closed"):
+                await lease.checkpoint({"too_late": True})
+
+        await asyncio.wait_for(asyncio.shield(backend._closing), 2)
+        assert backend.engine.pool is not pool
+        async with backend.engine.connect() as conn:
+            row = (await conn.execute(select(table))).mappings().one()
+            assert row["fence"] != lease.fence
+            if transferred:
+                assert row["fence"] == fence
+                assert row["lease_until"] == lease.row["lease_until"]
+            else:
+                assert row["lease_until"] == 0
+    finally:
+        await backend.engine.dispose()
+
+
+async def test_shutdown_observes_late_revocation_failure_without_disposing_pool(config, monkeypatch, caplog):
+    from sqlalchemy.ext.asyncio import AsyncConnection
+
+    await config.migrate()
+    backend = config.build()
+    await enter_shutdown_lease(backend)
+    pool = backend.engine.pool
+    release = asyncio.Event()
+
+    async def unavailable(conn, statement):
+        assert statement.is_update and statement.table is backend.executions
+        await release.wait()
+        raise RuntimeError("sensitive storage detail")
+
+    monkeypatch.setattr(AsyncConnection, "execute", unavailable)
+    try:
+        assert await asyncio.wait_for(backend.close(timeout=0.03), 0.5) >= 1
+        assert "Persistence shutdown timed out" in caplog.text
+        closing = backend._closing
+        release.set()
+        with pytest.raises(RuntimeError, match="sensitive storage detail"):
+            await asyncio.wait_for(backend.close(), 1)
+        assert backend._closing is closing
+        assert backend.engine.pool is pool
+        assert "Persistence shutdown failed" in caplog.text
+        assert "sensitive storage detail" not in caplog.text
+    finally:
+        release.set()
+        await backend.engine.dispose()
 
 
 async def test_stale_producer_cancellation_cannot_bypass_transactional_fence(config, monkeypatch):

@@ -6,7 +6,17 @@ import base64
 import json
 import os
 
-from a2a_lite import Agent, AgentNetwork, ClientConfig, PersistenceConfig, RuntimeConfig, TaskContext
+from a2a_lite import (
+    Agent,
+    AgentNetwork,
+    Artifact,
+    ClientConfig,
+    DataPart,
+    FilePart,
+    PersistenceConfig,
+    RuntimeConfig,
+    TaskContext,
+)
 from a2a_lite.auth import APIKeyAuth
 
 
@@ -38,6 +48,14 @@ def create_agent():
     async def task_probe(task: TaskContext):
         return task.task_id
 
+    @agent.skill("fileProbe")
+    async def file_probe(doc: FilePart):
+        return doc
+
+    @agent.skill("partsProbe", task=True)
+    async def parts_probe(doc: FilePart, meta: DataPart):
+        return Artifact(name="proof").add_text("received").add_data(meta.data).add_file(doc)
+
     @agent.skill("pause", task=True)
     async def pause(task: TaskContext, resume: bool = False):
         if not resume:
@@ -49,6 +67,16 @@ def create_agent():
     async def stream():
         for part in ("one", "two", "three"):
             yield part
+
+    @agent.skill("streamPause", streaming=True, task=True)
+    async def stream_pause(task: TaskContext):
+        yield "step"
+        await task.update("input-required", "continue?")
+
+    @agent.skill("streamFail", streaming=True, task=True)
+    async def stream_fail(task: TaskContext):
+        yield "step"
+        await task.update("failed", "stream error")
 
     @agent.skill("hold", streaming=True)
     async def hold():

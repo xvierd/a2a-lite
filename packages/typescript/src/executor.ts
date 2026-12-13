@@ -6,8 +6,7 @@
  */
 
 import { AgentEvent, type AgentExecutor, type RequestContext, type ExecutionEventBus } from '@a2a-js/sdk/server';
-import { Role, TaskState } from '@a2a-js/sdk';
-import type { Message, Part, Task } from '@a2a-js/sdk';
+import { Part, Role, TaskState, type Message, type Task } from '@a2a-js/sdk';
 import { v4 as uuidv4 } from 'uuid';
 import type {
   SkillDefinition,
@@ -18,7 +17,8 @@ import type {
   Task as LiteTask,
   TaskStatus,
 } from './types.js';
-import { TaskContext } from './tasks.js';
+import { TaskContext, recordTaskStatus } from './tasks.js';
+import { Artifact, DataPart, FilePart, TextPart, bindSkillParts } from './parts.js';
 import { CANCEL_OBSERVER, type DistributedExecution, type ExecutionLease } from './postgres-execution.js';
 import { MCPClient } from './mcp/index.js';
 import { A2ALiteError, SkillNotFoundError } from './errors.js';
@@ -28,13 +28,24 @@ interface ExecutionState {
   taskStarted: boolean;
   taskId: string;
   contextId: string;
-  terminal?: boolean;
+  /** The state ending this invocation. Input-required still allows a new invocation. */
+  finalState?: TaskStatus['state'];
   controller: AbortController;
   localTask?: LiteTask;
   lease?: ExecutionLease;
   requestContext: RequestContext;
   events: number;
   outputBytes: number;
+}
+
+function endsTurn(state: TaskStatus['state']): boolean {
+  return state !== 'submitted' && state !== 'working';
+}
+
+function isRichResult(result: unknown): result is Artifact | FilePart | DataPart | TextPart {
+  return (
+    result instanceof Artifact || result instanceof FilePart || result instanceof DataPart || result instanceof TextPart
+  );
 }
 
 export class LiteAgentExecutor implements AgentExecutor {
@@ -121,7 +132,8 @@ export class LiteAgentExecutor implements AgentExecutor {
       const { text, parts } = this.extractMessageAndParts(requestContext);
 
       // Parse skill call
-      const { skill: skillName, params } = this.parseMessage(text);
+      const { skill: skillName, params } =
+        !text && parts.length ? { skill: null, params: {} } : this.parseMessage(text);
 
       // Build middleware context
       const ctx: MiddlewareContext = {
@@ -133,7 +145,7 @@ export class LiteAgentExecutor implements AgentExecutor {
 
       // Define final handler
       const finalHandler = async (): Promise<unknown> => {
-        return await this.executeSkill(skillName, params, eventBus, ctx.metadata, execState);
+        return await this.executeSkill(skillName, params, eventBus, parts, execState);
       };
 
       // Execute through middleware chain
@@ -170,26 +182,26 @@ export class LiteAgentExecutor implements AgentExecutor {
         signal.removeEventListener('abort', onAbort);
       }
 
-      // If result is not null and not already streamed, send it
-      if (!execState.taskStarted && result !== null && result !== undefined) {
-        const responseText = typeof result === 'object' ? JSON.stringify(result, null, 2) : String(result);
-
-        this.checkBudget(execState, responseText);
-        eventBus.publish(AgentEvent.message(this.buildAgentTextMessage(responseText, requestContext.contextId)));
+      if (!execState.taskStarted) {
+        // Even a skill with no return value owes the caller one Message.
+        const message = this.buildAgentMessage(this.resultParts(execState, result ?? null), requestContext.contextId);
+        if (result instanceof Artifact) message.metadata = result.metadata;
+        eventBus.publish(AgentEvent.message(message));
       }
 
-      // Call completion hooks
-      for (const hook of this.onCompleteHooks) {
-        try {
-          await hook(skillName ?? '', result);
-        } catch (hookError) {
-          console.warn(`Completion hook error for skill '${skillName ?? ''}':`, hookError);
+      if (!execState.taskStarted || execState.finalState === 'completed') {
+        for (const hook of this.onCompleteHooks) {
+          try {
+            await hook(skillName ?? '', result);
+          } catch (hookError) {
+            console.warn(`Completion hook error for skill '${skillName ?? ''}':`, hookError);
+          }
         }
       }
 
       eventBus.finished();
     } catch (error) {
-      if (!execState.terminal) await this.handleError(error as Error, eventBus, execState);
+      if (execState.finalState === undefined) await this.handleError(error as Error, eventBus, execState);
     } finally {
       this.executions.delete(eventBus);
       if (!execState.taskStarted) await execState.lease?.release();
@@ -197,19 +209,59 @@ export class LiteAgentExecutor implements AgentExecutor {
   }
 
   /**
-   * Build an A2A v1.0 agent text message.
+   * Build an A2A v1.0 agent message.
    */
-  private buildAgentTextMessage(text: string, contextId: string, taskId = ''): Message {
+  private buildAgentMessage(parts: Part[], contextId: string, taskId = ''): Message {
     return {
       messageId: uuidv4(),
       contextId,
       taskId,
       role: Role.ROLE_AGENT,
-      parts: [this.textPart(text)],
+      parts,
       metadata: undefined,
       extensions: [],
       referenceTaskIds: [],
     };
+  }
+
+  private resultParts(state: ExecutionState, result: unknown): Part[] {
+    if (result instanceof Artifact) {
+      const wire = result.toA2A();
+      if (!wire.parts.length) throw new Error('An artifact requires at least one part.');
+      this.checkBudget(state, JSON.stringify(wire));
+      return wire.parts.map((part) => Part.fromJSON(part));
+    }
+    if (result instanceof FilePart || result instanceof DataPart) {
+      const wire = result.toA2A();
+      this.checkBudget(state, JSON.stringify(wire));
+      return [Part.fromJSON(wire)];
+    }
+    if (result instanceof TextPart) result = result.text;
+    const text =
+      typeof result === 'object' ? JSON.stringify(result, null, state.taskStarted ? undefined : 2) : String(result);
+    this.checkBudget(state, text);
+    return [this.textPart(text)];
+  }
+
+  private publishArtifact(bus: ExecutionEventBus, state: ExecutionState, result: unknown): void {
+    const artifact = result instanceof Artifact ? result : undefined;
+    bus.publish(
+      AgentEvent.artifactUpdate({
+        taskId: state.taskId,
+        contextId: state.contextId,
+        artifact: {
+          artifactId: uuidv4(),
+          name: artifact?.name ?? 'result',
+          description: artifact?.description ?? '',
+          metadata: artifact?.metadata,
+          parts: this.resultParts(state, result),
+          extensions: [],
+        },
+        append: false,
+        lastChunk: true,
+        metadata: undefined,
+      }),
+    );
   }
 
   /**
@@ -231,7 +283,7 @@ export class LiteAgentExecutor implements AgentExecutor {
     skillName: string | null,
     params: Record<string, unknown>,
     eventBus: ExecutionEventBus,
-    metadata: Record<string, unknown>,
+    parts: Part[],
     execState: ExecutionState,
   ): Promise<unknown> {
     // Default to first skill only if there's exactly one
@@ -251,15 +303,16 @@ export class LiteAgentExecutor implements AgentExecutor {
       throw new SkillNotFoundError(skillName, Array.from(this.skills.keys()));
     }
 
-    const requestContext = metadata.requestContext as RequestContext | undefined;
+    const { requestContext } = execState;
+    bindSkillParts(skillDef, params, parts);
     if (skillDef.taskMode || skillDef.isStreaming || skillDef.needsTaskContext) {
       if (this.executionCoordinator) {
         execState.lease = await this.executionCoordinator.acquire(execState.taskId, execState.requestContext.context);
         execState.requestContext.context.state.set(CANCEL_OBSERVER, () => {
           const reason = new Error('Task canceled');
           reason.name = 'TaskCanceledError';
-          if (!execState.terminal && execState.taskStarted) {
-            this.publishStatus(eventBus, execState, TaskState.TASK_STATE_CANCELED);
+          if (execState.finalState === undefined && execState.taskStarted) {
+            this.publishStatus(eventBus, execState, 'canceled');
             eventBus.finished();
           }
           execState.controller.abort(reason);
@@ -268,8 +321,13 @@ export class LiteAgentExecutor implements AgentExecutor {
           'abort',
           () => {
             const reason = execState.lease!.signal.reason;
-            if (reason instanceof Error && reason.name === 'TaskCanceledError' && execState.taskStarted) {
-              this.publishStatus(eventBus, execState, TaskState.TASK_STATE_CANCELED);
+            if (
+              reason instanceof Error &&
+              reason.name === 'TaskCanceledError' &&
+              execState.taskStarted &&
+              execState.finalState === undefined
+            ) {
+              this.publishStatus(eventBus, execState, 'canceled');
               eventBus.finished();
             }
             execState.controller.abort(reason);
@@ -284,14 +342,14 @@ export class LiteAgentExecutor implements AgentExecutor {
         timestamp: new Date().toISOString(),
       };
       // A resumed INPUT_REQUIRED snapshot must not release the newly acquired lease.
-      const task: Task = requestContext?.task
+      const task: Task = requestContext.task
         ? { ...requestContext.task, status: submitted }
         : {
             id: execState.taskId,
             contextId: execState.contextId,
-            status: { state: TaskState.TASK_STATE_SUBMITTED, message: undefined, timestamp: new Date().toISOString() },
+            status: submitted,
             artifacts: [],
-            history: requestContext?.userMessage ? [requestContext.userMessage] : [],
+            history: requestContext.userMessage ? [requestContext.userMessage] : [],
             metadata: undefined,
           };
       eventBus.publish(AgentEvent.task(task));
@@ -318,63 +376,48 @@ export class LiteAgentExecutor implements AgentExecutor {
         taskContext.onStatusChange((status) => {
           this.taskStore?.update(localTask);
           // Finish only after handler result/error, so artifacts precede terminal events.
-          if (!['completed', 'failed', 'canceled', 'input-required'].includes(status.state)) {
-            this.publishStatus(eventBus, execState, this.protocolState(status.state), status.message, status.progress);
+          if (!endsTurn(status.state)) {
+            this.publishStatus(eventBus, execState, status.state, status.message, status.progress);
           }
         });
         params[skillDef.taskContextParam ?? 'task'] = taskContext;
       }
     }
-    if (skillDef.needsMcp && this.mcpClient) params[skillDef.mcpParam ?? 'mcp'] = this.mcpClient;
+    if (skillDef.needsMcp) {
+      this.mcpClient ??= new MCPClient(this.mcpServers);
+      params[skillDef.mcpParam ?? 'mcp'] = this.mcpClient;
+    }
 
+    let result: unknown = null;
     if (skillDef.isStreaming) {
-      this.publishStatus(eventBus, execState, TaskState.TASK_STATE_WORKING);
+      this.publishStatus(eventBus, execState, 'working');
       for await (const chunk of skillDef.handler(params) as AsyncGenerator<unknown>) {
         execState.controller.signal.throwIfAborted();
+        if (execState.localTask && endsTurn(execState.localTask.status.state)) break;
+        if (isRichResult(chunk)) this.publishArtifact(eventBus, execState, chunk);
+        else this.publishStatus(eventBus, execState, 'working', String(chunk));
+      }
+    } else {
+      result = await skillDef.handler(params);
+    }
+    execState.controller.signal.throwIfAborted();
+    if (execState.taskStarted) {
+      const hasResult = !skillDef.isStreaming && result !== undefined;
+      if (hasResult) this.publishArtifact(eventBus, execState, result);
+      const status = execState.localTask?.status;
+      // The artifact carries the result. Status messages carry explicit questions
+      // or errors, never a second copy of the successful return value.
+      if (status && endsTurn(status.state)) {
         this.publishStatus(
           eventBus,
           execState,
-          TaskState.TASK_STATE_WORKING,
-          typeof chunk === 'string' ? chunk : String(chunk),
+          status.state,
+          hasResult && status.state === 'completed' ? undefined : status.message,
+          status.progress,
         );
+      } else {
+        this.publishStatus(eventBus, execState, 'completed');
       }
-      if (!execState.terminal) this.publishStatus(eventBus, execState, TaskState.TASK_STATE_COMPLETED);
-      return null;
-    }
-    const result = await skillDef.handler(params);
-    execState.controller.signal.throwIfAborted();
-    if (execState.taskStarted) {
-      const text =
-        result === undefined ? undefined : typeof result === 'object' ? JSON.stringify(result) : String(result);
-      if (text !== undefined) {
-        this.checkBudget(execState, text);
-        eventBus.publish(
-          AgentEvent.artifactUpdate({
-            taskId: execState.taskId,
-            contextId: execState.contextId,
-            artifact: {
-              artifactId: uuidv4(),
-              name: 'result',
-              description: '',
-              parts: [this.textPart(text)],
-              metadata: undefined,
-              extensions: [],
-            },
-            append: false,
-            lastChunk: true,
-            metadata: undefined,
-          }),
-        );
-      }
-      const status = execState.localTask?.status;
-      this.publishStatus(
-        eventBus,
-        execState,
-        status?.state === 'failed' || status?.state === 'canceled' || status?.state === 'input-required'
-          ? this.protocolState(status.state)
-          : TaskState.TASK_STATE_COMPLETED,
-        status?.state === 'failed' ? status.message : text,
-      );
     }
     return result;
   }
@@ -400,24 +443,42 @@ export class LiteAgentExecutor implements AgentExecutor {
   private publishStatus(
     bus: ExecutionEventBus,
     state: ExecutionState,
-    status: TaskState,
+    status: TaskStatus['state'],
     text?: string,
     progress?: number,
   ): void {
-    if (state.terminal) return;
-    if (status !== TaskState.TASK_STATE_CANCELED) this.checkBudget(state, text ?? '');
-    state.terminal = [
-      TaskState.TASK_STATE_COMPLETED,
-      TaskState.TASK_STATE_FAILED,
-      TaskState.TASK_STATE_CANCELED,
-    ].includes(status);
+    if (state.finalState !== undefined) return;
+    if (status !== 'canceled' || text !== undefined) this.checkBudget(state, text ?? '');
+    this.emitStatus(bus, state, status, text, progress);
+  }
+
+  private emitStatus(
+    bus: ExecutionEventBus,
+    state: ExecutionState,
+    status: TaskStatus['state'],
+    text?: string,
+    progress?: number,
+  ): void {
+    if (endsTurn(status)) {
+      const task = state.localTask;
+      // A generator may end, throw, or be canceled without a TaskContext
+      // update. Keep its optional Lite store aligned with the protocol.
+      if (task && task.status.state !== status && this.skills.get(task.skill)?.isStreaming) {
+        recordTaskStatus(task, { state: status, message: text, progress, timestamp: new Date() }, this.maxTaskHistory);
+        this.taskStore?.update(task);
+      }
+      state.finalState = status;
+    }
     bus.publish(
       AgentEvent.statusUpdate({
         taskId: state.taskId,
         contextId: state.contextId,
         status: {
-          state: status,
-          message: text !== undefined ? this.buildAgentTextMessage(text, state.contextId, state.taskId) : undefined,
+          state: this.protocolState(status),
+          message:
+            text !== undefined
+              ? this.buildAgentMessage([this.textPart(text)], state.contextId, state.taskId)
+              : undefined,
           timestamp: new Date().toISOString(),
         },
         metadata: progress === undefined ? undefined : { progress },
@@ -446,10 +507,10 @@ export class LiteAgentExecutor implements AgentExecutor {
    */
   private extractMessageAndParts(context: RequestContext): {
     text: string;
-    parts: unknown[];
+    parts: Part[];
   } {
     let text = '';
-    const parts: unknown[] = [];
+    const parts: Part[] = [];
 
     const message = context.userMessage;
     if (message?.parts) {
@@ -497,21 +558,12 @@ export class LiteAgentExecutor implements AgentExecutor {
 
     const errorText = JSON.stringify(errorResult);
 
+    if (execState.finalState !== undefined) return;
     if (execState.taskStarted) {
-      eventBus.publish(
-        AgentEvent.statusUpdate({
-          taskId: execState.taskId,
-          contextId: execState.contextId,
-          status: {
-            state: TaskState.TASK_STATE_FAILED,
-            message: this.buildAgentTextMessage(errorText, execState.contextId, execState.taskId),
-            timestamp: new Date().toISOString(),
-          },
-          metadata: undefined,
-        }),
-      );
+      // The failure event must still fit when the output budget caused the error.
+      this.emitStatus(eventBus, execState, 'failed', errorText);
     } else {
-      eventBus.publish(AgentEvent.message(this.buildAgentTextMessage(errorText, execState.contextId)));
+      eventBus.publish(AgentEvent.message(this.buildAgentMessage([this.textPart(errorText)], execState.contextId)));
     }
     eventBus.finished();
   }
@@ -519,26 +571,31 @@ export class LiteAgentExecutor implements AgentExecutor {
   /**
    * Handle cancellation requests.
    *
-   * Publishes a single message acknowledging the cancellation (mirrors the
-   * Python implementation). The SDK's request handler owns the task state
-   * transition to `canceled` in the task store.
+   * Abort the skill and publish one cancellation status for the SDK to persist.
    */
   async cancelTask(taskId: string, eventBus: ExecutionEventBus): Promise<void> {
     const state = this.executions.get(eventBus);
-    if (!state || state.taskId !== taskId) return;
+    if (!state || state.taskId !== taskId || state.finalState !== undefined) return;
     state.controller.abort(new Error('Task canceled'));
-    this.publishStatus(eventBus, state, TaskState.TASK_STATE_CANCELED);
+    this.publishStatus(eventBus, state, 'canceled');
     eventBus.finished();
   }
 
-  async close(): Promise<void> {
-    const pending = [...this.executions.entries()];
-    for (const [bus, state] of pending) await this.cancelTask(state.taskId, bus);
-    await Promise.all(
-      pending
-        .filter(([, state]) => state.taskStarted)
-        .map(([, state]) => this.waitForTerminal?.(state.taskId, state.requestContext)),
-    );
+  async closeMcp(): Promise<void> {
     await this.mcpClient?.close();
+  }
+
+  async close(): Promise<void> {
+    try {
+      const pending = [...this.executions.entries()];
+      for (const [bus, state] of pending) await this.cancelTask(state.taskId, bus);
+      await Promise.all(
+        pending
+          .filter(([, state]) => state.taskStarted && state.finalState !== 'input-required')
+          .map(([, state]) => this.waitForTerminal?.(state.taskId, state.requestContext)),
+      );
+    } finally {
+      await this.closeMcp();
+    }
   }
 }

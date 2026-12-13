@@ -6,7 +6,7 @@
  * Simple:
  *   const agent = new Agent({ name: "Bot", description: "My bot" });
  *
- *   agent.skill("greet", async ({ name }: { name: string }) => {
+ *   agent.skill("greet", async ({ name }) => {
  *     return `Hello, ${name}!`;
  *   });
  *
@@ -25,6 +25,8 @@ import { LiteAgentExecutor } from './executor.js';
 import type {
   AgentConfig,
   SkillConfig,
+  SkillPartBindings,
+  SkillPartHandler,
   SkillDefinition,
   SkillHandler,
   Middleware,
@@ -63,8 +65,7 @@ export class Agent {
   private hasStreaming = false;
   private corsOrigins?: string[];
   private production: boolean;
-  private mcpServers: string[] = [];
-  private mcpServerUrls: string[] = [];
+  private readonly mcpServers: string[];
   private config: AgentConfig;
   private running?: AgentRuntime;
   private starting = false;
@@ -77,7 +78,7 @@ export class Agent {
     this.url = config.url;
     this.corsOrigins = config.corsOrigins;
     this.production = config.production ?? false;
-    this.mcpServers = config.mcpServers ?? [];
+    this.mcpServers = [...new Set(config.mcpServers)];
 
     // Setup task store
     if (config.taskStore === 'memory') {
@@ -110,13 +111,21 @@ export class Agent {
    *
    * With options:
    *   agent.skill("chat", { streaming: true }, async function* ({ message }) {
-   *     for (const word of message.split(' ')) {
+   *     for (const word of String(message).split(' ')) {
    *       yield word;
    *     }
    *   });
    */
   skill(name: string, handler: SkillHandler): this;
-  skill(name: string, config: SkillConfig, handler: SkillHandler): this;
+  skill<
+    const Bindings extends SkillPartBindings,
+    const Mcp extends SkillConfig['mcp'],
+    const Context extends SkillConfig['taskContext'],
+  >(
+    name: string,
+    config: SkillConfig & { parts?: Bindings; mcp?: Mcp; taskContext?: Context },
+    handler: SkillPartHandler<Bindings, Mcp, Context>,
+  ): this;
   skill(name: string, configOrHandler: SkillConfig | SkillHandler, maybeHandler?: SkillHandler): this {
     let config: SkillConfig;
     let handler: SkillHandler;
@@ -159,6 +168,7 @@ export class Agent {
       taskContextParam,
       needsMcp,
       mcpParam,
+      parts: config.parts,
     };
 
     this.skills.set(skillName, skillDef);
@@ -182,14 +192,14 @@ export class Agent {
   /**
    * Register an MCP server for tool access in skills.
    *
-   * Skills can access MCP tools via the MCPClient passed in context.
+   * Register before building the app. Skills receive the MCPClient in params.
    *
    * Requires: npm install @modelcontextprotocol/sdk
    *
-   * @param url - The MCP server URL (e.g., "http://localhost:5001/sse")
+   * @param url - The MCP server URL (e.g., "http://localhost:5001/mcp")
    */
   addMcpServer(url: string): this {
-    this.mcpServerUrls.push(url);
+    if (!this.mcpServers.includes(url)) this.mcpServers.push(url);
     return this;
   }
 
@@ -531,6 +541,7 @@ export class Agent {
       },
     });
 
+    app.locals.a2aCloseMcp = () => executor.closeMcp();
     app.locals.a2aClose = async () => {
       try {
         await executor.close();
@@ -725,17 +736,11 @@ export class Agent {
     needsMcp: boolean;
     paramName?: string;
   } {
-    // Get the function's source code to analyze parameter names
-    const fnString = handler.toString();
-
-    // Match destructured parameter patterns like: async ({ query, mcp }) => ...
-    const destructuredMatch = fnString.match(/\(\s*\{\s*[^}]*\b(mcp|mcpClient)\b[^}]*\}\s*\)/);
-
-    if (destructuredMatch) {
-      const paramName = destructuredMatch[1];
-      return { needsMcp: true, paramName };
-    }
-
-    return { needsMcp: false };
+    // Inspect only the parameter list. In { mcp: alias }, inject under the
+    // property name, even if the local alias itself is called mcpClient.
+    const fields = handler.toString().match(/^[^({=>]*\(\s*\{([^}]*)\}/)?.[1];
+    const keys = fields?.split(',').map((field) => field.trim().split(/[:=\s]/, 1)[0]);
+    const paramName = ['mcp', 'mcpClient'].find((name) => keys?.includes(name));
+    return { needsMcp: !!paramName, paramName };
   }
 }

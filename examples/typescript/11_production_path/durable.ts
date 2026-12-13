@@ -1,7 +1,6 @@
 import {
   Agent,
   APIKeyAuth,
-  TaskContext,
   createPostgresPersistence,
   migratePostgresRuntime,
 } from "a2a-lite";
@@ -34,16 +33,15 @@ if (process.argv.includes("--migrate")) {
     "steps",
     { task: true, taskContext: true, checkpoint: true },
     async ({ task }) => {
-      const context = task as TaskContext;
-      const saved = context.checkpointData as { next: number } | null;
+      const saved = task.checkpointData as { next: number } | null;
       for (let index = saved?.next ?? 0; index < 10; index++) {
-        context.signal.throwIfAborted();
+        task.signal.throwIfAborted();
         // Replace this delay only with an idempotent operation keyed by taskId+index.
         await new Promise((resolve) => setTimeout(resolve, 250));
-        await context.checkpoint({ next: index + 1 });
-        await context.update("working", `Step ${index + 1}`, (index + 1) / 10);
+        await task.checkpoint({ next: index + 1 });
+        await task.update("working", `Step ${index + 1}`, (index + 1) / 10);
       }
-      return { taskId: context.taskId, completed: 10 };
+      return { taskId: task.taskId, completed: 10 };
     },
   );
   const runtime = await agent.start({

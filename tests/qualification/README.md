@@ -39,21 +39,25 @@ The operation profiles use the configured multiskill text route for the TCK's pl
 
 The pinned TCK also defines scenarios keyed by message ID prefixes, including task completion, input-required continuation, artifact generation, history and push delivery. These fixtures dispatch by skill or configured text entry. Those scripted scenarios, optional gRPC service, extended cards, and SHOULD/MAY requirements are outside these profiles. The non-selected SHOULD card check concerns custom binding identifiers.
 
-## Periodic Google ADK job
+## Google ADK on pull requests and periodic runs
 
 Use a separate Python 3.13 environment so that installing the consumer does not change the Lite server dependencies.
 
 ```sh
-ADK_ENV="$(mktemp -d)/adk"
-uv venv --python 3.13 "$ADK_ENV"
-uv pip install --python "$ADK_ENV/bin/python" 'google-adk[a2a]==2.15.0' 'a2a-sdk[http-server]==1.3.1' 'pytest==9.0.2'
-"$ADK_ENV/bin/python" -m pytest -q tests/qualification/test_adk.py --junitxml=reports/google-adk.xml
+for version in 2.15.0 2.16.1; do
+  ADK_ENV="$(mktemp -d)/adk"
+  uv venv --python 3.13 "$ADK_ENV"
+  uv pip install --python "$ADK_ENV/bin/python" "google-adk[a2a]==$version" 'a2a-sdk[http-server]==1.4.1' 'pytest==9.0.2'
+  A2ALITE_ADK_VERSION="$version" "$ADK_ENV/bin/python" -m pytest -q tests/qualification/test_adk.py \
+    --junitxml="reports/google-adk-$version.xml" || exit 1
+done
 ```
 
-ADK discovers each agent and runs in memory with no model or API account. The suite has 24 cases. Each checks both the live ADK events and the reloaded session.
+ADK discovers each agent and runs in memory without a model or API account. Each version runs 30 cases, including 26 against the two Lite servers and four against a controlled peer. Each checks the live ADK events and the reloaded session.
 
 - Both values of `use_legacy` exercise a unary Message and the ordered stream `one`, `two`, `three` through JSON-RPC. A failed skill must produce a failed Task and the ADK error code `A2A_TASK_FAILED` in both unary and streaming calls.
 - With no configured text route, Python and TypeScript return a Message containing a structured `SkillNotFoundError` diagnostic. Each diagnostic must identify the available skills. With `A2ALITE_INTEROP_TEXT_ENTRY=1`, each server echoes the same free text and still dispatches an explicitly named skill.
-- A separate local HTTP peer sends two updates for one artifact without a `lastChunk` field, then a completed status. ADK must emit both partials and persist one complete artifact in the session. This case exercises the Google consumer with controlled SSE bytes. The remaining cases use the Lite servers.
+- Each Lite server returns its assigned task ID as one complete artifact. Both modes must surface and persist the result exactly once.
+- A separate HTTP peer splits an artifact across two updates, with and without `lastChunk` on the second update. Both versions preserve the complete artifact in task metadata. ADK 2.15.0 also saves the combined text. ADK 2.16.1 saves only the marked final fragment as text and saves no text without the marker. [ADK change](https://github.com/google/adk-python/releases/tag/v2.15.1)
 
 The ADK JUnit report records the client versions, Lite Git revision, and observed `A2A-Extensions` request header for each unary greeting. The audited version pair sent no such header in either mode against both Lite fixtures. These mode tests exercise ADK configuration and session behavior. Extension negotiation with a peer that advertises the Google extension requires separate coverage.

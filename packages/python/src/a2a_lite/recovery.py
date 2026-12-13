@@ -51,6 +51,9 @@ def add_tables(backend):
 async def migrate_fences(conn, backend):
     from sqlalchemy import text
 
+    # On continuation the SDK saves the incoming message to history before
+    # WORKING. That snapshot carries the previous pause and the new fence.
+    # Validate the lease as usual, but don't pause the new execution again.
     if backend.engine.dialect.name == "postgresql":
         await conn.execute(
             text("""CREATE OR REPLACE FUNCTION a2a_lite_execution_fence() RETURNS trigger AS $$
@@ -66,7 +69,11 @@ async def migrate_fences(conn, backend):
           END IF;
           IF FOUND AND NEW.status->>'state' IN ('TASK_STATE_COMPLETED','TASK_STATE_FAILED','TASK_STATE_CANCELED','TASK_STATE_REJECTED') THEN
             UPDATE a2a_lite_executions SET status='done' WHERE task_id=NEW.id;
-          ELSIF FOUND AND NEW.status->>'state' IN ('TASK_STATE_INPUT_REQUIRED','TASK_STATE_AUTH_REQUIRED') THEN
+          ELSIF FOUND AND NEW.status->>'state' IN ('TASK_STATE_INPUT_REQUIRED','TASK_STATE_AUTH_REQUIRED')
+             AND NOT (TG_OP = 'UPDATE' AND OLD.history::text IS DISTINCT FROM NEW.history::text
+               AND OLD.status->>'state' IS NOT DISTINCT FROM NEW.status->>'state'
+               AND OLD.status->>'timestamp' IS NOT DISTINCT FROM NEW.status->>'timestamp'
+               AND OLD.metadata->>'a2a-lite.execution-fence' IS DISTINCT FROM NEW.metadata->>'a2a-lite.execution-fence') THEN
             UPDATE a2a_lite_executions SET status='paused' WHERE task_id=NEW.id;
           END IF;
           RETURN NEW;
@@ -79,6 +86,12 @@ async def migrate_fences(conn, backend):
         )
     else:
         for operation in ("INSERT", "UPDATE"):
+            pause_guard = ""
+            if operation == "UPDATE":
+                pause_guard = """AND NOT (OLD.history IS NOT NEW.history
+                  AND json_extract(OLD.status, '$.state') IS json_extract(NEW.status, '$.state')
+                  AND json_extract(OLD.status, '$.timestamp') IS json_extract(NEW.status, '$.timestamp')
+                  AND json_extract(OLD.metadata, '$."a2a-lite.execution-fence"') IS NOT json_extract(NEW.metadata, '$."a2a-lite.execution-fence"'))"""
             await conn.execute(text(f"DROP TRIGGER IF EXISTS a2a_lite_execution_{operation.lower()}"))
             await conn.execute(
                 text(f"""CREATE TRIGGER a2a_lite_execution_{operation.lower()} BEFORE {operation} ON tasks
@@ -93,7 +106,7 @@ async def migrate_fences(conn, backend):
               UPDATE a2a_lite_executions SET status='done' WHERE task_id=NEW.id AND
                 json_extract(NEW.status, '$.state') IN ('TASK_STATE_COMPLETED','TASK_STATE_FAILED','TASK_STATE_CANCELED','TASK_STATE_REJECTED');
               UPDATE a2a_lite_executions SET status='paused' WHERE task_id=NEW.id AND
-                json_extract(NEW.status, '$.state') IN ('TASK_STATE_INPUT_REQUIRED','TASK_STATE_AUTH_REQUIRED');
+                json_extract(NEW.status, '$.state') IN ('TASK_STATE_INPUT_REQUIRED','TASK_STATE_AUTH_REQUIRED') {pause_guard};
             END""")
             )
 
@@ -182,6 +195,7 @@ class RecoveryCoordinator:
         self._runners = set()
         self._heartbeats = set()
         self._leases = {}
+        self.revocation = None
 
     def _payload(self, context):
         from a2a.types import SendMessageRequest
@@ -425,8 +439,11 @@ class RecoveryCoordinator:
         # Revoke only this runtime's tokens. A newer replica's fence remains
         # valid. Do this before waiting for cancellation-resistant handlers.
         leases = tuple((task_id, fence) for fence, task_id in self._leases.items())
+        previous = self.revocation
 
         async def revoke():
+            if previous is not None:
+                await previous
             if leases:
                 table = self.backend.executions
                 async with self.backend.engine.begin() as conn:
@@ -436,14 +453,11 @@ class RecoveryCoordinator:
                         .values(fence=str(uuid4()), lease_until=0)
                     )
 
-        revocation = asyncio.create_task(revoke())
-        _, revoking = await asyncio.wait({revocation}, timeout=timeout)
-        if revoking:
-            revocation.cancel()
-        else:
-            # Surface storage failure so the caller does not claim the pool was
-            # safely closed while a transaction may still own a lease.
-            revocation.result()
+        # A slow transaction must not keep heartbeats renewing the leases.
+        # After this wait cancel the workers even if SQL is still blocked.
+        # Persistence joins the transaction before disposing the pool.
+        self.revocation = asyncio.create_task(revoke())
+        await asyncio.wait({self.revocation}, timeout=timeout)
         tasks = list(self._heartbeats | self._runners)
         if self._loop:
             tasks.append(self._loop)
@@ -452,6 +466,9 @@ class RecoveryCoordinator:
         pending = set()
         if tasks:
             _, pending = await asyncio.wait(tasks, timeout=timeout)
-        for task in {*tasks, revocation}:
+        for task in tasks:
             task.add_done_callback(lambda finished: None if finished.cancelled() else finished.exception())
-        return len(pending) + len(revoking), not revoking
+        if not self.revocation.done():
+            return len(pending) + 1, False
+        self.revocation.result()
+        return len(pending), True

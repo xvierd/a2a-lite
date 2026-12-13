@@ -13,19 +13,9 @@ Run:
     python examples/07_client_streaming.py display
 
     # Terminal 3 - Call the display agent:
-    curl -X POST http://localhost:8788 -H "Content-Type: application/json" -d '{
-        "jsonrpc": "2.0",
-        "method": "message/send",
-        "id": "1",
-        "params": {
-            "message": {
-                "role": "user",
-                "parts": [{"type": "text", "text": "{\"skill\": \"display_story\", \"params\": {\"topic\": \"a brave robot\"}}"}],
-                "messageId": "msg-1"
-            }
-        }
-    }'
+    a2a-lite test http://localhost:8788 display_story -p 'topic=a brave robot'
 """
+
 import asyncio
 import sys
 

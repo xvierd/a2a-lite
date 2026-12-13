@@ -1,24 +1,48 @@
 /**
  * Human-in-the-loop (agent asks user questions).
  *
- * Run: npx ts-node examples/11_human_in_the_loop.ts
+ * Run: npx tsx examples/11_human_in_the_loop.ts
+ *
+ * Start setup_wizard with empty params. Each question pauses the task.
+ * For the next call, set message.taskId to the returned task.id and send
+ * all answers collected so far, e.g. { name: "Sam", role: "Designer" }.
  */
-import { Agent } from '../src';
+import { z } from 'zod';
+import { Agent } from '../src/index.js';
 
 const agent = new Agent({ name: 'Wizard', description: 'Interactive wizard' });
 
-agent.skill('setup_wizard', { description: 'Multi-step wizard' }, async ({ name, role, confirmed }: { name?: string; role?: string; confirmed?: boolean }) => {
-  if (!name) return { status: 'input_required', question: "What's your name?", field: 'name' };
-  if (!role) return { status: 'input_required', question: "What's your role?", field: 'role', options: ['Developer', 'Designer', 'Manager', 'Other'] };
-  if (confirmed === undefined) return { status: 'input_required', question: 'Create profile for ' + name + ' (' + role + ')?', field: 'confirmed', type: 'confirm' };
-  return confirmed ? { status: 'created', name, role } : { status: 'cancelled' };
+const profile = z.object({
+  name: z.string().optional(),
+  role: z.string().optional(),
+  confirmed: z.boolean().optional(),
 });
 
-agent.skill('book_flight', { description: 'Book a flight' }, async ({ destination, date, travel_class, confirmed }: { destination: string; date?: string; travel_class?: string; confirmed?: boolean }) => {
-  if (!date) return { status: 'input_required', question: 'Travel date? (YYYY-MM-DD)', field: 'date' };
-  if (!travel_class) return { status: 'input_required', question: 'Which class?', field: 'travel_class', options: ['Economy', 'Business', 'First'] };
-  if (confirmed === undefined) return { status: 'input_required', question: 'Book ' + travel_class + ' to ' + destination + ' on ' + date + '?', field: 'confirmed', type: 'confirm' };
-  return confirmed ? { status: 'booked', destination, date, class: travel_class, confirmation: 'ABC123' } : { status: 'cancelled' };
+agent.skill('setup_wizard', { taskContext: true }, async ({ task, ...params }) => {
+  const { name, role, confirmed } = profile.parse(params);
+  if (!name) return task.update('input-required', "What's your name?");
+  if (!role) return task.update('input-required', "What's your role?");
+  if (confirmed === undefined) return task.update('input-required', `Create profile for ${name} (${role})?`);
+  if (!confirmed) return task.update('canceled', 'Profile creation canceled.');
+  return { status: 'created', name, role };
 });
 
-agent.run({ port: 8787 });
+const flight = z.object({
+  destination: z.string(),
+  date: z.string().optional(),
+  travel_class: z.string().optional(),
+  confirmed: z.boolean().optional(),
+});
+
+// This skill simulates a booking and never contacts an airline.
+agent.skill('book_flight', { taskContext: true }, async ({ task, ...params }) => {
+  const { destination, date, travel_class, confirmed } = flight.parse(params);
+  if (!date) return task.update('input-required', 'Travel date? (YYYY-MM-DD)');
+  if (!travel_class) return task.update('input-required', 'Which class? Economy, Business or First?');
+  if (confirmed === undefined)
+    return task.update('input-required', `Book ${travel_class} to ${destination} on ${date}?`);
+  if (!confirmed) return task.update('canceled', 'Booking canceled.');
+  return { status: 'booked', destination, date, class: travel_class, confirmation: 'ABC123' };
+});
+
+await agent.run({ host: '127.0.0.1' });

@@ -52,6 +52,30 @@ export interface AgentConfig {
   mcpServers?: string[]; // MCP server URLs
 }
 
+/**
+ * Bind exactly one A2A part of each configured kind to a named skill parameter.
+ * Files accept raw bytes or a URL. Data must be a JSON object.
+ */
+export interface SkillPartBindings {
+  file?: string;
+  data?: string;
+}
+
+type BoundPart<Key, Value> = Key extends string ? (string extends Key ? unknown : Record<Key, Value>) : unknown;
+
+/** Infer explicitly injected arguments while leaving ordinary parameters unchanged. */
+export type SkillPartHandler<
+  Bindings extends SkillPartBindings,
+  Mcp extends SkillConfig['mcp'] = undefined,
+  Context extends SkillConfig['taskContext'] = undefined,
+> = (
+  params: Record<string, unknown> &
+    BoundPart<Bindings['file'], import('./parts.js').FilePart> &
+    BoundPart<Bindings['data'], import('./parts.js').DataPart> &
+    BoundPart<Mcp extends true ? 'mcp' : Mcp, import('./mcp/index.js').MCPClient> &
+    BoundPart<Context extends true ? 'task' : Context, import('./tasks.js').TaskContext>,
+) => ReturnType<SkillHandler>;
+
 export interface SkillConfig {
   name?: string;
   description?: string;
@@ -64,6 +88,8 @@ export interface SkillConfig {
   taskContext?: boolean | string; // true or param name
   interaction?: boolean;
   mcp?: boolean | string; // true or param name
+  /** Require the specified file/data parts and pass them as FilePart/DataPart instances. */
+  parts?: SkillPartBindings;
 }
 
 export interface SkillDefinition {
@@ -81,6 +107,7 @@ export interface SkillDefinition {
   taskContextParam?: string; // Name of the parameter that receives TaskContext
   needsMcp: boolean; // Whether skill needs MCPClient injection
   mcpParam?: string; // Name of the parameter that receives MCPClient
+  parts?: SkillPartBindings;
 }
 
 export type SkillHandler = (params: Record<string, unknown>) => Promise<unknown> | AsyncGenerator<unknown>;
@@ -148,6 +175,7 @@ export interface LiteFilePart {
 export interface LiteDataPart {
   type: 'data';
   data: Record<string, unknown>;
+  mimeType?: string;
 }
 
 export interface LiteTextPart {

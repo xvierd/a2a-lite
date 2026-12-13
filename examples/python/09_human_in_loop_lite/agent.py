@@ -1,11 +1,7 @@
 """
 Human-in-the-Loop Agent - A2A Lite Implementation
 
-Demonstrates agents that pause for human confirmation before running
-sensitive operations.
-
-A2A Lite has no mid-execution question API, so this example uses the
-standard two-phase pattern over the A2A protocol:
+Demonstrates a stateless, two-phase confirmation flow with simulated operations.
 
   1. Call the skill -> it validates the request and returns
      {"status": "confirmation_required", ...details...}.
@@ -46,7 +42,7 @@ async def purchase(item: str, price: float, confirmed: bool = False) -> dict:
     Phase 1 (confirmed=False): returns the order details for review.
     Phase 2 (confirmed=True): executes the purchase.
     """
-    if not confirmed:
+    if confirmed is not True:
         return _pending("purchase", {"item": item, "price": price})
 
     order_id = str(uuid.uuid4())[:8]
@@ -64,7 +60,7 @@ async def delete_data(data_id: str, confirmed: bool = False) -> dict:
     """
     Delete data - irreversible, requires explicit confirmation.
     """
-    if not confirmed:
+    if confirmed is not True:
         return _pending(
             "delete_data",
             {"data_id": data_id, "warning": "This action is IRREVERSIBLE"},
@@ -133,7 +129,7 @@ async def transfer_funds(
     """
     Transfer funds - requires confirmation with full cost breakdown.
     """
-    if not confirmed:
+    if confirmed is not True:
         return _pending(
             "transfer_funds",
             {

@@ -8,21 +8,21 @@ The [learning-to-production example](../../../examples/python/12_production_path
 
 | # | File | Description | Features |
 |---|------|-------------|----------|
-| 01 | [01_hello_world.py](01_hello_world.py) | Minimal agent (8 lines) | Basic skill |
+| 01 | [01_hello_world.py](01_hello_world.py) | Minimal greeting agent | Basic skill |
 | 02 | [02_calculator.py](02_calculator.py) | Multiple skills with error handling | Multi-skill, error handling |
 | 03 | [03_async_agent.py](03_async_agent.py) | Async operations | async/await |
 | 04 | [04_multi_agent/](04_multi_agent/) | Multiple agents communicating | Remote calls |
-| 05 | [05_with_llm.py](05_with_llm.py) | OpenAI integration | LLM, streaming |
+| 05 | [05_with_llm.py](05_with_llm.py) | OpenAI-compatible client | Chat, summarization, translation |
 | 06 | [06_pydantic_models.py](06_pydantic_models.py) | Pydantic model validation | Pydantic, schemas |
 | 06b | [06_task_handle_discovery.py](06_task_handle_discovery.py) | Agent card discovery and task handles | Discovery, TaskHandle |
-| 07 | [07_middleware.py](07_middleware.py) | Middleware chain | Logging, timing, retry |
+| 07 | [07_middleware.py](07_middleware.py) | Middleware chain | Logging, timing |
 | 07b | [07_client_streaming.py](07_client_streaming.py) | Consuming a remote SSE stream | delegate(stream=True) |
 | 08 | [08_streaming.py](08_streaming.py) | Streaming responses | Generators, SSE |
 | 09 | [09_testing.py](09_testing.py) | Unit testing with AgentTestClient | Testing |
 | 10 | [10_file_handling.py](10_file_handling.py) | File uploads and downloads | FilePart, DataPart |
 | 11 | [11_task_tracking.py](11_task_tracking.py) | Progress updates for long tasks | TaskContext |
-| 12 | [12_with_auth.py](12_with_auth.py) | API key and OAuth2 authentication | Auth |
-| 13 | [13_mcp_tools.py](13_mcp_tools.py) | MCP tool integration | MCP, tool calling |
+| 12 | [12_with_auth.py](12_with_auth.py) | API key authentication | Auth |
+| 13 | [13_mcp_tools.py](13_mcp_tools.py) | Call a local search tool | MCP, tool calling |
 | 14 | [14_multi_agent_network.py](14_multi_agent_network.py) | AgentNetwork orchestration | Network, delegate |
 | 15 | [15_llm_openai.py](15_llm_openai.py) | OpenAI-powered agent with streaming | LLM decorators |
 | 16 | [16_llm_anthropic.py](16_llm_anthropic.py) | Anthropic-powered agent | LLM decorators |
@@ -33,7 +33,7 @@ The [learning-to-production example](../../../examples/python/12_production_path
 
 ## Running Examples
 
-Each example is a standalone script (run from `packages/python`):
+Run the examples from `packages/python`. Start with a greeting.
 
 ```bash
 cd packages/python
@@ -41,17 +41,25 @@ cd packages/python
 # Editable install of this package (recommended in a checkout)
 pip install -e .
 
-# Run any example
-uv run examples/01_hello_world.py
-# or: python examples/01_hello_world.py
+# Terminal 1
+python examples/01_hello_world.py
 
-# Multi-agent demo (starts several processes)
-python examples/04_multi_agent/run_demo.py
-
-# Test a running agent (A2A v1.0 card + SendMessage)
+# Terminal 2
 a2a-lite test http://localhost:8787 greet -p name=World
 a2a-lite doctor http://localhost:8787
 ```
+
+Stop the greeting agent with Ctrl+C before starting another example on port 8787.
+For example 04, run these commands in three separate terminals, in order.
+
+```bash
+python examples/04_multi_agent/finance_agent.py
+python examples/04_multi_agent/reporter_agent.py
+python examples/04_multi_agent/run_demo.py
+```
+
+The client compares the direct spending analysis with the report that Reporter
+requests from Finance. The other multi-agent scripts list their roles at the top.
 
 ### Showcase: Battleship (repo root)
 
@@ -89,6 +97,13 @@ pip install 'a2a-lite[bedrock]'
 # For experimental gRPC (agent.run_grpc / build_grpc_server)
 pip install 'a2a-lite[grpc]'
 ```
+
+Example 13 includes a local MCP server. Start `python examples/13_mcp_tools.py tools`
+before `python examples/13_mcp_tools.py`. Try `a2a-lite test http://localhost:8787 research -p query=MCP`.
+
+The LLM examples require credentials for the selected provider. Example 18 needs
+an API key shared by the client and worker and a public HTTPS webhook receiver.
+Loopback callback URLs are rejected.
 
 ## Protocol Notes (A2A v1.0)
 

@@ -45,13 +45,15 @@ python agent.py
 
 ## 🧪 Testing Authentication
 
-### Test 1: Without Auth (Fails)
+Anyone can discover this agent with `GET /.well-known/agent-card.json`. The agent checks credentials before running **any** skill, including `public_info`. A skill declares `auth: AuthResult` when it needs the caller's identity, as `admin_only` does to check permissions.
+
+### Test 1: Call `public_info` without credentials
 
 ```bash
-curl -X POST http://localhost:8790/ \
+curl -i -X POST http://localhost:8790/ \
   -H "Content-Type: application/json" \
   -H "A2A-Version: 1.0" \
-  -d '{"jsonrpc": "2.0", "method": "SendMessage", "id": "1", "params": {"message": {"messageId": "msg-1", "role": "ROLE_USER", "parts": [{"text": "{\"skill\": \"get_secret\"}"}]}}}'
+  -d '{"jsonrpc": "2.0", "method": "SendMessage", "id": "1", "params": {"message": {"messageId": "msg-1", "role": "ROLE_USER", "parts": [{"text": "{\"skill\": \"public_info\"}"}]}}}'
 
 # Expected: 401 Unauthorized
 ```
@@ -65,7 +67,7 @@ curl -X POST http://localhost:8790/ \
   -H "X-API-Key: secret-key-123" \
   -d '{"jsonrpc": "2.0", "method": "SendMessage", "id": "1", "params": {"message": {"messageId": "msg-2", "role": "ROLE_USER", "parts": [{"text": "{\"skill\": \"get_secret\"}"}]}}}'
 
-# Expected: {"secret": "The answer is 42"}
+# The JSON in result.message.parts[0].text includes "secret": "The answer is 42".
 ```
 
 ### Test 3: Access Auth Info in Skill
@@ -79,6 +81,10 @@ curl -X POST http://localhost:8790/ \
 
 # Parsed result: {"identity": "bearer_user_1", "scopes": [], "authenticated": true}
 ```
+
+### Run the tests locally
+
+Run `python -m pytest -q test_secure.py` with pytest installed. The tests use the app in memory. For missing or invalid credentials, `AgentTestClient.call()` raises `httpx.HTTPStatusError` with `exc.response.status_code == 401`. A valid non-admin caller reaches `admin_only` and receives a skill error in `result.data`.
 
 ---
 
@@ -136,9 +142,9 @@ async def whoami(auth: AuthResult) -> dict:
 | **Stable Identity** | `APIKeyAuth(principals={key: user_id})` preserves ownership during key rotation |
 | **Multiple Schemes** | `APIKeyAuth`, `BearerAuth`, `CompositeAuth` |
 | **Context Injection** | Type-hint `auth: AuthResult` |
-| **Error Handling** | Invalid HTTP credentials return 401; skill permission failures use protocol errors |
+| **Error Handling** | Missing or invalid credentials return HTTP 401. The demo reports permission failures in the skill result. |
 
-Configured authentication protects every protocol operation, including the demo's `public_info` skill. Omitting an `AuthResult` parameter does not make a skill public. Agent-card discovery remains public. These hardcoded credentials are for local demonstrations; see the [deployment guide](../../../packages/python/docs/production.md) for namespaces, tenant authorization and durable profiles.
+Use these hardcoded credentials only for local demonstrations. See the [deployment guide](../../../packages/python/docs/production.md) for namespaces, tenant authorization and durable profiles.
 
 ---
 

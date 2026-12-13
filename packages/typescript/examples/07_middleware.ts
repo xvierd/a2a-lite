@@ -1,9 +1,10 @@
 /**
  * Using middleware for logging, timing, auth, etc.
  *
- * Run: npx ts-node examples/07_middleware.ts
+ * Run: npx tsx examples/07_middleware.ts
  */
-import { Agent } from '../src';
+import { z } from 'zod';
+import { Agent } from '../src/index.js';
 
 const agent = new Agent({ name: 'MiddlewareDemo', description: 'Shows middleware' });
 
@@ -20,11 +21,15 @@ agent.use(async (ctx, next) => {
   return next();
 });
 
-agent.skill('slow_operation', { description: 'Slow operation' }, async ({ seconds = 1 }: { seconds?: number }) => {
-  await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+agent.skill('slow_operation', { description: 'Slow operation' }, async (params) => {
+  const seconds = z.number().nonnegative().default(1).parse(params.seconds);
+  await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
   return { waited: seconds, message: 'Done!' };
 });
 
-agent.skill('fast_operation', { description: 'Quick calculation' }, async ({ x }: { x: number }) => ({ result: x * 2 }));
+agent.skill('fast_operation', { description: 'Quick calculation' }, async (params) => {
+  const x = z.number().parse(params.x);
+  return { result: x * 2 };
+});
 
-agent.run({ port: 8787 });
+await agent.run({ host: '127.0.0.1' });

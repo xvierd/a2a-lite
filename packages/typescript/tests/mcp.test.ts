@@ -1,147 +1,126 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { MCPClient, MCPError } from '../src/mcp/index.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MCPClient, MCPError, ToolNotFoundError } from '../src/index.js';
+import { MCPClient as LegacyClient } from '../src/mcp.js';
+
+const first = 'https://first.invalid/mcp';
+const second = 'https://second.invalid/mcp';
+const image = { type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' };
+const text = { type: 'text', text: 'hello' };
 
 describe('MCPClient', () => {
-  let client: MCPClient;
-
-  beforeEach(() => {
+  let client = new MCPClient();
+  afterEach(async () => {
+    await client.close();
     client = new MCPClient();
   });
 
-  afterEach(async () => {
-    await client.close();
+  it('keeps a single implementation and deduplicates configured URLs without leaking the array', () => {
+    expect(LegacyClient).toBe(MCPClient);
+    client = new LegacyClient({ serverUrls: [first, first] });
+    client.addServer(second);
+    client.addServer(first);
+    client.serverUrls.pop();
+    expect(client.serverUrls).toEqual([first, second]);
+    expect(client.toString()).toBe(`MCPClient(servers=${JSON.stringify([first, second])})`);
   });
 
-  describe('Server Management', () => {
-    it('should add servers via constructor', () => {
-      const clientWithServers = new MCPClient(['http://server1.com', 'http://server2.com']);
-      expect(clientWithServers.serverUrls).toEqual(['http://server1.com', 'http://server2.com']);
-    });
-
-    it('should add servers dynamically', () => {
-      client.addServer('http://server1.com');
-      client.addServer('http://server2.com');
-      expect(client.serverUrls).toEqual(['http://server1.com', 'http://server2.com']);
-    });
-
-    it('should start with empty server list', () => {
-      expect(client.serverUrls).toEqual([]);
-    });
+  it('requires a configured or explicit server to make requests', async () => {
+    expect(client.serverUrls).toEqual([]);
+    await expect(client.listTools()).resolves.toEqual([]);
+    await expect(client.callTool('echo')).rejects.toThrow('No MCP server URLs configured');
+    await expect(client.readResource('file:///test.txt')).rejects.toThrow('No MCP server URLs configured');
   });
 
-  describe('Tool Operations', () => {
-    it('should throw MCPError for missing server', async () => {
-      // No servers added
-      await expect(client.callTool('test_tool')).rejects.toThrow(MCPError);
-    });
-
-    it('should handle tool not found error', async () => {
-      client.addServer('http://example.com');
-
-      // Mock the internal _isToolNotFoundError method
-      await expect(client.callTool('unknown_tool')).rejects.toThrow();
-    });
+  it('forwards arguments and unpacks text, binary, mixed and structured tool responses', async () => {
+    const callTool = vi
+      .fn()
+      .mockResolvedValueOnce({ content: [text] })
+      .mockResolvedValueOnce({ content: [image] })
+      .mockResolvedValueOnce({ content: [text, image] })
+      .mockResolvedValueOnce({ content: [], structuredContent: { total: 2 } })
+      .mockResolvedValueOnce({ content: [] });
+    client.sessions.set(first, { callTool });
+    await expect(client.callTool('echo', { value: 'hello' }, first)).resolves.toBe('hello');
+    expect(callTool).toHaveBeenCalledWith({ name: 'echo', arguments: { value: 'hello' } });
+    client.addServer(first);
+    await expect(client.callTool('image')).resolves.toEqual(image);
+    await expect(client.callTool('mixed')).resolves.toEqual(['hello', image]);
+    await expect(client.callTool('structured')).resolves.toEqual({ total: 2 });
+    await expect(client.callTool('empty')).resolves.toEqual({ content: [] });
   });
 
-  describe('Error Handling', () => {
-    it('should identify tool not found errors correctly', () => {
-      const testCases = [
-        { error: new Error('Tool not found'), expected: true },
-        { error: new Error('Unknown tool: my_tool'), expected: true },
-        { error: new Error("tool 'x' does not exist"), expected: true },
-        { error: new Error('tool "x" not found'), expected: true },
-        { error: new Error('no tool named foo'), expected: true },
-        { error: new Error('Connection timeout'), expected: false },
-        { error: new Error('Server error'), expected: false },
-      ];
-
-      for (const { error, expected } of testCases) {
-        expect(client['_isToolNotFoundError'](error)).toBe(expected);
-      }
-    });
-
-    it('should check error codes for tool not found', () => {
-      const errorWithCode = new Error('Not found') as Error & { code: string };
-      errorWithCode.code = 'TOOL_NOT_FOUND';
-      expect(client['_isToolNotFoundError'](errorWithCode)).toBe(true);
-
-      const errorWithRpcCode = new Error('Method not found') as Error & { code: number };
-      errorWithRpcCode.code = -32601;
-      expect(client['_isToolNotFoundError'](errorWithRpcCode)).toBe(true);
-    });
+  it.each([
+    new Error('Tool not found'),
+    new Error('Unknown tool: echo'),
+    new Error("tool 'echo' does not exist"),
+    new Error('tool "echo" not found'),
+    new Error('no tool named echo'),
+    Object.assign(new Error('Not found'), { code: 'TOOL_NOT_FOUND' }),
+    Object.assign(new Error('Method not found'), { code: -32601 }),
+  ])('tries the next server when the requested tool is absent (%s)', async (error) => {
+    client = new MCPClient([first, second, second]);
+    const callTool = vi.fn().mockRejectedValue(error);
+    client.sessions.set(first, { callTool });
+    client.sessions.set(second, { callTool: vi.fn().mockResolvedValue({ content: [text] }) });
+    await expect(client.callTool('echo')).resolves.toBe('hello');
+    expect(callTool).toHaveBeenCalledWith({ name: 'echo', arguments: {} });
+    await expect(client.callTool('echo', {}, first)).rejects.toThrow(ToolNotFoundError);
   });
 
-  describe('Context Manager Pattern', () => {
-    it('should support async context manager', async () => {
-      const client = new MCPClient(['http://server.com']);
-
-      // Test that async with pattern would work
-      // (In TypeScript this is simulate via try/finally)
-      try {
-        expect(client.serverUrls).toEqual(['http://server.com']);
-      } finally {
-        await client.close();
-      }
-    });
-
-    it('should clean up on close', async () => {
-      const client = new MCPClient(['http://server1.com', 'http://server2.com']);
-
-      await client.close();
-
-      // After close, the sessions should be cleared
-      expect(client['sessions'].size).toBe(0);
-    });
+  it('never repeats a call on another server after execution or transport errors', async () => {
+    client = new MCPClient([first, second]);
+    const callTool = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Connection timeout'))
+      .mockRejectedValueOnce(new Error("tool 'echo' failed: item not found"))
+      .mockResolvedValueOnce({ isError: true, content: [{ type: 'text', text: 'Tool downstream not found' }] });
+    const other = vi.fn();
+    client.sessions.set(first, { callTool });
+    client.sessions.set(second, { callTool: other });
+    await expect(client.callTool('echo')).rejects.toThrow('Connection timeout');
+    await expect(client.callTool('echo')).rejects.toThrow('item not found');
+    await expect(client.callTool('echo')).rejects.toThrow(MCPError);
+    expect(other).not.toHaveBeenCalled();
   });
 
-  describe('Multiple Servers', () => {
-    it('should handle multiple server URLs', () => {
-      const urls = ['http://server1.com', 'http://server2.com', 'http://server3.com'];
-      const client = new MCPClient(urls);
-
-      expect(client.serverUrls).toEqual(urls);
-      expect(client.serverUrls.length).toBe(3);
-    });
-
-    it('should deduplicate server URLs', () => {
-      const client = new MCPClient(['http://server.com', 'http://server.com', 'http://other.com']);
-
-      expect(client.serverUrls).toEqual(['http://server.com', 'http://other.com']);
-    });
+  it('reads resources from the first or explicitly requested server', async () => {
+    client = new MCPClient([first]);
+    const readResource = vi.fn().mockResolvedValue({ contents: ['first'] });
+    client.sessions.set(first, { readResource });
+    client.sessions.set(second, { readResource: vi.fn().mockResolvedValue({ contents: ['second'] }) });
+    await expect(client.readResource('file:///test.txt')).resolves.toEqual({ contents: ['first'] });
+    expect(readResource).toHaveBeenCalledWith({ uri: 'file:///test.txt' });
+    await expect(client.readResource('file:///test.txt', second)).resolves.toEqual({ contents: ['second'] });
   });
 
-  describe('Resource Operations', () => {
-    it('should throw when no servers configured for readResource', async () => {
-      await expect(client.readResource('file://test.txt')).rejects.toThrow('No MCP server URLs configured');
-    });
-
-    it('should accept server URL for readResource', async () => {
-      client.addServer('http://server.com');
-
-      // Will fail because we can't actually connect, but tests the parameter passing
-      await expect(client.readResource('file://test.txt')).rejects.toThrow();
-    });
+  it('paginates the catalog, stops on a repeated cursor and skips unavailable servers', async () => {
+    client = new MCPClient([first, second]);
+    const listTools = vi
+      .fn()
+      .mockResolvedValueOnce({ tools: [{ name: 'a', inputSchema: {} }], nextCursor: 'next' })
+      .mockResolvedValueOnce({ tools: [{ name: 'b', inputSchema: {}, description: 'Second' }], nextCursor: 'next' });
+    client.sessions.set(first, { listTools });
+    client.sessions.set(second, { listTools: vi.fn().mockRejectedValue(new Error('Unavailable')) });
+    await expect(client.listTools()).resolves.toEqual([
+      { name: 'a', inputSchema: {}, serverUrl: first },
+      { name: 'b', inputSchema: {}, description: 'Second', serverUrl: first },
+    ]);
+    expect(listTools).toHaveBeenCalledTimes(2);
+    expect(listTools).toHaveBeenLastCalledWith({ cursor: 'next' });
+    await expect(client.listTools(second)).resolves.toEqual([]);
   });
 
-  describe('Tool Listing', () => {
-    it('should return empty array when no servers', async () => {
-      const tools = await client.listTools();
-      expect(tools).toEqual([]);
-    });
-
-    it('should return empty array for specific server that fails', async () => {
-      client.addServer('http://invalid-server-that-will-fail.com');
-
-      const tools = await client.listTools('http://invalid-server-that-will-fail.com');
-      expect(tools).toEqual([]);
-    });
-  });
-
-  describe('toString', () => {
-    it('should have meaningful string representation', () => {
-      const client = new MCPClient(['http://server1.com']);
-      expect(client.toString()).toContain('MCPClient');
-      expect(client.toString()).toContain('http://server1.com');
-    });
+  it('closes every session exactly once despite termination and disconnect failures', async () => {
+    client = new MCPClient([first, second]);
+    const close = vi.fn().mockRejectedValueOnce(new Error('Disconnect failed')).mockResolvedValue(undefined);
+    const terminateSession = vi.fn().mockRejectedValue(new Error('Server already closed'));
+    client.sessions.set(first, { close, transport: { sessionId: 'id', terminateSession } });
+    client.sessions.set(second, { close });
+    await Promise.all([client.close(), client.close()]);
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(terminateSession).toHaveBeenCalledOnce();
+    expect(client.sessions.size).toBe(0);
+    await expect(client.callTool('echo')).rejects.toThrow('MCP client closed');
+    await expect(client.listTools()).rejects.toThrow('MCP client closed');
   });
 });

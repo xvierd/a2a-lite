@@ -30,7 +30,7 @@ BINDINGS = {
     "python": ("JSONRPC", "HTTP+JSON"),
     "typescript": ("JSONRPC", "HTTP+JSON"),
 }
-SDK_VERSIONS = {"python": "1.3.1", "typescript": "1.3.0"}
+SDK_VERSIONS = {"python": "1.4.1", "typescript": "1.3.0"}
 TOKEN = "interop-secret"  # Public, disposable fixture credentials.
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -398,8 +398,8 @@ def official_client(language, url, binding):
         f"Expected a typed error for the missing Task: {record}",
     )
     require(
-        record.get("failure") is True,
-        f"Expected the failing request to be checked: {record}",
+        all(record.get(key) is True for key in ("failure", "parts", "streamPause", "streamFailure")),
+        f"Expected multipart and streaming outcome checks: {record}",
     )
     return record
 

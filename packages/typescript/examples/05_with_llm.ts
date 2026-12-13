@@ -1,35 +1,34 @@
 /**
  * Agent that uses an LLM for intelligent responses.
  *
- * Run: export OPENAI_API_KEY=your-key && npx ts-node examples/05_with_llm.ts
+ * Install the optional openai package and set OPENAI_API_KEY before calling a skill.
+ * Run: npx tsx examples/05_with_llm.ts
  */
-import { Agent } from '../src';
+import { z } from 'zod';
+import { Agent, openaiSkill } from '../src/index.js';
 
-let openai: any = null;
-try {
-  const OpenAI = require('openai').default;
-  if (process.env.OPENAI_API_KEY) {
-    openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-  }
-} catch {}
+const complete = openaiSkill({
+  model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  maxTokens: 500,
+});
 
-async function chat(message: string): Promise<Record<string, unknown>> {
-  if (!openai) return { error: 'Set OPENAI_API_KEY' };
+async function chat(message: string) {
+  if (!process.env.OPENAI_API_KEY) return { error: 'Set OPENAI_API_KEY' };
   try {
-    const response = await openai.chat.completions.create({
-      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-      messages: [{ role: 'user', content: message }],
-      max_tokens: 500,
-    });
-    return { response: response.choices[0].message.content };
-  } catch (e: any) { return { error: e.message }; }
+    const response = await complete({ message });
+    return { response: z.string().parse(response) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Chat completion failed' };
+  }
 }
 
 const agent = new Agent({ name: 'SmartAssistant', description: 'AI-powered assistant' });
 
-agent.skill('chat', { description: 'Chat with AI' }, async ({ message }: { message: string }) => chat(message));
-agent.skill('summarize', { description: 'Summarize text' }, async ({ text }: { text: string }) =>
-  chat(`Summarize in 100 words: ${text}`));
+agent.skill('chat', { description: 'Chat with AI' }, async (params) => chat(z.string().parse(params.message)));
+agent.skill('summarize', { description: 'Summarize text' }, async (params) => {
+  const text = z.string().parse(params.text);
+  return chat(`Summarize in 100 words: ${text}`);
+});
 
-if (!openai) console.log('WARNING: Set OPENAI_API_KEY for LLM features');
-agent.run({ port: 8787 });
+if (!process.env.OPENAI_API_KEY) console.log('WARNING: Set OPENAI_API_KEY for LLM features');
+await agent.run({ host: '127.0.0.1' });

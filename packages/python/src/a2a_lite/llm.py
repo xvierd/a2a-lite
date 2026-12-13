@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -155,7 +156,7 @@ def anthropic_skill(
     Args:
         model: Anthropic model identifier.
         system_prompt: System message for the conversation.
-        temperature: Sampling temperature.
+        temperature: Sampling temperature when the installed Anthropic SDK supports it.
         max_tokens: Maximum tokens in the response.
         streaming: Whether to stream tokens.
         **extra_kwargs: Additional kwargs forwarded to the Anthropic client.
@@ -173,6 +174,19 @@ def anthropic_skill(
             ...
     """
 
+    def request(method: Callable, user_message: str) -> Any:
+        options: dict[str, Any] = {
+            "model": model,
+            "system": system_prompt,
+            "messages": [{"role": "user", "content": user_message}],
+            "max_tokens": max_tokens,
+        }
+        # Check the bound SDK method before sending a potentially billable request.
+        parameters = inspect.signature(method).parameters
+        if "temperature" in parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+            options["temperature"] = temperature
+        return method(**options)
+
     def decorator(func: Callable) -> Callable:
         if streaming:
 
@@ -189,13 +203,7 @@ def anthropic_skill(
                 user_message = _extract_user_message(kwargs)
                 client = anthropic.AsyncAnthropic(**extra_kwargs)
 
-                async with client.messages.stream(
-                    model=model,
-                    system=system_prompt,
-                    messages=[{"role": "user", "content": user_message}],
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                ) as stream:
+                async with request(client.messages.stream, user_message) as stream:
                     async for text in stream.text_stream:
                         yield text
 
@@ -214,13 +222,7 @@ def anthropic_skill(
 
                 user_message = _extract_user_message(kwargs)
                 client = anthropic.AsyncAnthropic(**extra_kwargs)
-                response = await client.messages.create(
-                    model=model,
-                    system=system_prompt,
-                    messages=[{"role": "user", "content": user_message}],
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                )
+                response = await request(client.messages.create, user_message)
                 # Extract text from content blocks
                 text_parts = [block.text for block in response.content if hasattr(block, "text")]
                 return "".join(text_parts)

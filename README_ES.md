@@ -16,17 +16,43 @@
 
 A2A Lite ofrece una API basada en decoradores para experimentar con **A2A 1.0** usando los SDK oficiales de Python y TypeScript. A2A nació en Google y hoy está alojado en la Linux Foundation. La especificación y los SDK oficiales son la referencia para el protocolo y las integraciones en producción. [Proyecto A2A](https://a2a-protocol.org/) · [Especificación A2A 1.0.1](https://a2a-protocol.org/v1.0.1/specification/) · [SDK Python](https://github.com/a2aproject/a2a-python) · [SDK TypeScript](https://github.com/a2aproject/a2a-js)
 
-> **A2A Lite 1.3.0** incorpora paginación de tareas, eventos estructurados y suscripción a tareas en curso. Los clientes Lite usan la interfaz JSON-RPC y el tenant de la tarjeta del agente. Los servidores Python y TypeScript también ofrecen HTTP+JSON. [Guía de migración](MIGRATION.md)
+> **A2A Lite 1.4.0** mantiene las pausas y los errores de las tareas, entrega cada resultado una sola vez y conserva los archivos y datos como partes nativas. Los clientes Lite usan JSON-RPC y ambos servidores también ofrecen HTTP+JSON. [Guía de migración](MIGRATION.md)
 
-> Los SDK de referencia son `a2a-sdk 1.3.1` y `@a2a-js/sdk 1.3.0`. Las tarjetas y la cabecera `A2A-Version` usan `1.0`.
+> Los SDK de referencia son `a2a-sdk 1.4.1` y `@a2a-js/sdk 1.3.0`. Las tarjetas y la cabecera `A2A-Version` usan `1.0`.
 
-> **Aprende con un agente pequeño y agrega capacidades según las necesitas.** El perfil `learning` funciona sin base de datos. `authenticated` exige identidad verificada y `durable` requiere almacenamiento compatible. Consulta los [límites operativos y la recuperación](OPERATIONS.md) y los [resultados de las pruebas de 1.3.0](tests/evidence/2026-11-20-1.3.0/README.md).
+> El perfil `learning` funciona sin base de datos. `authenticated` exige identidad verificada y `durable` requiere almacenamiento compatible. Consulta los [límites operativos y la recuperación](OPERATIONS.md) y los [resultados locales de 1.4.0](tests/evidence/2026-12-13-1.4.0/README.md).
 
-## Por que A2A Lite?
+## Probar una función sin abrir un servidor
+
+Con `a2a-lite` instalado, guardá este código en un archivo Python y ejecutalo. Probá cambiar el nombre o el saludo. Para este ejercicio alcanza con Python y el paquete base.
+
+```python
+from a2a_lite import Agent
+
+agent = Agent(name="Bot", description="Saluda")
+
+@agent.skill()
+def saludar(nombre: str) -> str:
+    return f"Hola, {nombre}!"
+
+print(saludar("Ana"))
+```
+
+Vas a ver `Hola, Ana!`. El decorador registra la función con su propio nombre y te deja llamarla directamente. Para probar cómo responde el agente por A2A en el mismo proceso, reemplazá la última línea por estas dos.
+
+```python
+from a2a_lite import AgentTestClient
+
+print(AgentTestClient(agent).call("saludar", nombre="Ana").data)
+```
+
+Para abrir el servidor local, usá `agent.run(host="127.0.0.1")` en lugar del `print`. El wrapper se ocupa de la tarjeta, las rutas y los mensajes A2A. [Primer agente en Python](examples/python/01_hello_world_lite/agent.py) · [Primer agente en TypeScript](packages/typescript/examples/01_hello_world.ts) · [Resultados de los ejemplos](tests/evidence/2026-12-13-1.4.0/EJEMPLOS.md)
+
+## ¿Por qué A2A Lite?
 
 |  | SDK Oficial A2A | A2A Lite |
 |---|---|---|
-| Hello World | ~80 lineas, 3 archivos | **8 lineas, 1 archivo** |
+| Saludo | [Tarjeta, ejecutor y servidor](examples/python/01_hello_world_google/main.py) | [Función y decorador](examples/python/01_hello_world_lite/agent.py) |
 | Esquemas JSON | Manual | **Auto-generados desde tipos** |
 | Curva de aprendizaje | Empinada | **Progresiva** |
 | Herramientas CLI | — | **init · create · serve · inspect · info · test · discover · doctor** |
@@ -45,16 +71,13 @@ A2A Lite ofrece una API basada en decoradores para experimentar con **A2A 1.0** 
 ```python
 from a2a_lite import Agent
 
-agent = Agent(
-    name="Bot",
-    description="Mi bot"
-)
+agent = Agent(name="Bot", description="Saluda")
 
-@agent.skill("saludar")
-async def saludar(nombre: str):
+@agent.skill()
+def saludar(nombre: str) -> str:
     return f"Hola, {nombre}!"
 
-agent.run()
+agent.run(host="127.0.0.1")
 ```
 
 </td>
@@ -63,23 +86,18 @@ agent.run()
 ```typescript
 import { Agent } from 'a2a-lite';
 
-const agent = new Agent({
-  name: 'Bot',
-  description: 'Mi bot'
-});
+const agent = new Agent({ name: 'Bot', description: 'Saluda' });
 
-agent.skill('saludar', async ({ nombre }) =>
-  `Hola, ${nombre}!`
-);
+agent.skill('saludar', async ({ nombre }) => `Hola, ${nombre}!`);
 
-agent.run();
+await agent.run({ host: '127.0.0.1' });
 ```
 
 </td>
 </tr>
 </table>
 
-El agente publica su AgentCard A2A v1.0. Los clientes deben usar uno de los transportes que anuncia; consulta la matriz de características para sus límites.
+El agente publica su tarjeta A2A 1.0 en `http://127.0.0.1:8787/.well-known/agent-card.json`. La tarjeta indica qué transportes acepta.
 
 ## Instalacion
 

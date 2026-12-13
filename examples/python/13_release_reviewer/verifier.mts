@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Agent, APIKeyAuth, type TaskContext } from '../../../packages/typescript/src/index.js';
+import { Agent, APIKeyAuth } from '../../../packages/typescript/src/index.js';
 
 const directory = process.argv[3] ?? fileURLToPath(new URL('./build/state', import.meta.url));
 const key = await readFile(join(directory, 'reviewer.key'));
@@ -50,14 +50,13 @@ const agent = new Agent({
 
 const paused = new Map<string, unknown>();
 agent.skill('review_release', { task: true, taskContext: true }, async ({ evidence, task }) => {
-  const context = task as TaskContext;
-  const review = await checkEvidence(evidence, paused.get(context.taskId));
+  const review = await checkEvidence(evidence, paused.get(task.taskId));
   if (review.report.decision === 'needs_evidence') {
-    paused.set(context.taskId, review.evidence);
-    await context.update('input-required');
-    return { report: review.report, detail: review.detail };
+    paused.set(task.taskId, review.evidence);
+    await task.update('input-required', JSON.stringify({ report: review.report, detail: review.detail }));
+    return;
   }
-  paused.delete(context.taskId);
+  paused.delete(task.taskId);
   return review.report;
 });
 

@@ -122,4 +122,7 @@ agent.onShutdown(() => {
 // 6. Run
 // ---------------------------------------------------------------------------
 
-agent.run({ port: 8790 });
+const runtime = await agent.run({ host: '127.0.0.1', port: Number(process.env.PORT ?? 8790) });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => { void runtime.stop().catch(console.error); });
+}

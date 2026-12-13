@@ -145,7 +145,7 @@ from .runtime import ManagedRuntime, RuntimeConfig
 from .tasks import Task, TaskContext, TaskState, TaskStatus, TaskStore
 from .testing import AgentTestClient, AsyncAgentTestClient, TestResult
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 __all__ = [
     # Core

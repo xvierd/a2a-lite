@@ -1,24 +1,22 @@
-# Hello World - A2A Lite (Python)
+# Hello World with A2A Lite
 
-> **Simplified A2A agent using A2A Lite - 8 lines of code!**
+The [agent](agent.py) registers one Python function. Change the greeting, pass a different name or add a second skill. The wrapper builds the agent card and handles the protocol.
 
-This example demonstrates the same "Hello Agent" functionality as the Google SDK version, but using A2A Lite's decorator-based API. Compare the two approaches to see how A2A Lite reduces boilerplate while maintaining full protocol compatibility.
+## Try it without running a server
 
----
+From the repository root, run `make setup` once. Then run
 
-## 📁 Files Overview
+```sh
+cd examples/python/01_hello_world_lite
+../../../packages/python/.venv/bin/python - <<'PY'
+from agent import agent
+from a2a_lite import AgentTestClient
 
-| File | Purpose | Lines |
-|------|---------|-------|
-| `agent.py` | Complete agent implementation | ~8 |
-| `requirements.txt` | Dependencies | ~2 |
-| `test_agent.py` | Unit tests (optional) | ~15 |
+print(AgentTestClient(agent).call("greet", name="Ana").data)
+PY
+```
 
-**Total: ~25 lines across 3 files**
-
-Compare to Google SDK: **~93 lines across 4 files** → **73% less code!**
-
----
+You should see `Hello, Ana!`. This uses the same handler as the HTTP example. No model key, database or Docker service is required.
 
 ## 🏗️ Architecture
 
@@ -32,7 +30,7 @@ A2A Lite handles all the protocol details for you:
 - ✅ Automatic agent card generation
 - ✅ JSON-RPC parsing and formatting
 - ✅ Skill routing
-- ✅ Input validation from type hints
+- ✅ Input schema generation from type hints
 - ✅ Error handling
 
 ---
@@ -60,7 +58,7 @@ pip install -r requirements.txt
 python agent.py
 ```
 
-The agent will start on `http://localhost:8787`
+The agent will start on `http://127.0.0.1:8787`
 
 ---
 
@@ -69,7 +67,7 @@ The agent will start on `http://localhost:8787`
 ### Test 1: Get Agent Card (Discovery)
 
 ```bash
-curl http://localhost:8787/.well-known/agent-card.json
+curl http://127.0.0.1:8787/.well-known/agent-card.json
 ```
 
 **Response excerpt:**
@@ -80,7 +78,7 @@ curl http://localhost:8787/.well-known/agent-card.json
   "version": "1.0.0",
   "supportedInterfaces": [
     {
-      "url": "http://localhost:8787",
+      "url": "http://127.0.0.1:8787",
       "protocolBinding": "JSONRPC",
       "protocolVersion": "1.0"
     }
@@ -97,12 +95,12 @@ curl http://localhost:8787/.well-known/agent-card.json
 }
 ```
 
-The card also advertises HTTP+JSON and agent capabilities. Input schemas are generated from type hints for validation and `agent.get_tool_schemas()`; they are not `inputSchema`/`outputSchema` fields on standard A2A v1.0 skills.
+The card also advertises HTTP+JSON and agent capabilities. Use `agent.get_tool_schemas()` to inspect the input schemas generated from type hints. Standard A2A v1.0 skills omit `inputSchema` and `outputSchema`.
 
 ### Test 2: Call the Greet Skill
 
 ```bash
-curl -X POST http://localhost:8787/ \
+curl -X POST http://127.0.0.1:8787/ \
   -H "Content-Type: application/json" \
   -H "A2A-Version: 1.0" \
   -d '{
@@ -155,108 +153,18 @@ from a2a_lite import AgentTestClient
 
 client = AgentTestClient(agent)
 result = client.call("greet", name="World")
-assert result == "Hello, World!"
+assert result.data == "Hello, World!"
 ```
 
 ---
 
-## 📖 Code Explanation
+## How the example works
 
-### Complete Agent (`agent.py`)
+`@agent.skill()` registers the function under its Python name, `greet`. The argument annotation describes the input for the tool schema. The function still works on its own. Run `from agent import greet` in Python and try `greet("Ana")`. For a handler that awaits other work, use `async def`.
 
-```python
-from a2a_lite import Agent
+## Compare the SDK and the wrapper
 
-agent = Agent(
-    name="HelloAgent",
-    description="A simple greeting agent using A2A Lite"
-)
-
-@agent.skill("greet")
-async def greet(name: str) -> str:
-    return f"Hello, {name}!"
-
-agent.run()
-```
-
-That's it! Let's break down what A2A Lite does for you:
-
-### 1. Agent Creation
-
-```python
-agent = Agent(name="...", description="...")
-```
-
-- Creates an A2A-compliant agent
-- Auto-generates agent card from type hints
-- Sets up HTTP server internally
-
-### 2. Skill Registration
-
-```python
-@agent.skill("greet")
-async def greet(name: str) -> str:
-    ...
-```
-
-- Registers the function as an A2A skill
-- Auto-generates JSON Schema from type hints (`name: str` → `{"type": "string"}`)
-- Handles routing automatically
-
-### 3. Running the Agent
-
-```python
-agent.run()
-```
-
-- Starts the HTTP server on port 8787
-- Serves agent card at `/.well-known/agent-card.json`
-- Handles all A2A protocol messages
-
----
-
-## 🔍 Comparison with Google SDK
-
-| Aspect | Google SDK | A2A Lite |
-|--------|------------|----------|
-| **Files** | 4 files | 1 file |
-| **Lines** | ~93 lines | ~8 lines |
-| **Agent Card** | Manual JSON | Auto-generated |
-| **Schemas** | Hand-written | From type hints |
-| **Routing** | Explicit | Decorator-based |
-| **Testing** | HTTP client | Built-in TestClient |
-
-### Google SDK Version (for comparison):
-
-```python
-# main.py - ~90 lines
-# agent_card.json - ~25 lines  
-# skills.py - ~50 lines
-# Total: Manual work required
-
-@app.post("/")
-async def handle_message(request: Request):
-    body = await request.json()
-    message = params.get("message", {})
-    parts = message.get("parts", [])
-    # ... manual parsing
-    skill_call = json.loads(part.get("text", "{}"))
-    skill_name = skill_call.get("skill")
-    # ... manual routing
-    result = execute_skill(skill_name, skill_params)
-    # ... manual response formatting
-```
-
-### A2A Lite Version:
-
-```python
-@agent.skill("greet")
-async def greet(name: str) -> str:
-    return f"Hello, {name}!"
-# Everything else is automatic!
-```
-
----
+Open the [official SDK example](../01_hello_world_google/main.py) to see the agent card, executor and routes that Lite sets up for you. Both examples expose a greeting skill.
 
 ## 🎯 Key Benefits of A2A Lite
 
@@ -265,8 +173,8 @@ Start simple, add features as needed:
 
 ```python
 # Level 1: Basic
-@agent.skill("greet")
-async def greet(name: str) -> str:
+@agent.skill()
+def greet(name: str) -> str:
     return f"Hello, {name}!"
 
 # Level 2: Pydantic models
@@ -287,18 +195,24 @@ async def log_calls(ctx, next):
     return await next()
 ```
 
-### 2. **Type Safety**
-Type hints become runtime validation:
+### 2. **Input schemas and validation**
+
+The annotation `name: str` describes the expected input in the tool schema. A2A Lite passes primitive JSON values to the handler without automatically checking or converting them against annotations such as `str` and `int`. For example, sending `{"name": 42}` to this skill produces `Hello, 42!` because the f-string formats the number.
+
+For runtime validation, check values in the skill or group them in a Pydantic model. Here `StrictInt` rejects a numeric string such as `"2"` when Lite constructs the model from the `numbers` object.
 
 ```python
-@agent.skill("add")
-async def add(a: int, b: int) -> int:
-    return a + b
+from pydantic import BaseModel, StrictInt
 
-# A2A Lite automatically:
-# - Validates 'a' and 'b' are integers
-# - Generates JSON Schema for the skill
-# - Converts inputs from JSON to Python types
+class Numbers(BaseModel):
+    a: StrictInt
+    b: StrictInt
+
+@agent.skill("add")
+async def add(numbers: Numbers) -> int:
+    return numbers.a + numbers.b
+
+# Call with {"skill": "add", "params": {"numbers": {"a": 2, "b": 3}}}
 ```
 
 ### 3. **Built-in Testing**
@@ -310,54 +224,15 @@ client = AgentTestClient(agent)
 
 # Test without HTTP
 result = client.call("greet", name="World")
-assert result == "Hello, World!"
+assert result.data == "Hello, World!"
 
 # Get agent card
 card = client.get_agent_card()
 assert "greet" in client.list_skills()
 ```
 
-### 4. **100% Protocol Compatible**
+## Next steps
 
-A2A Lite wraps the official SDK - you can:
-- ✅ Interoperate with Google SDK agents
-- ✅ Use all A2A protocol features
-- ✅ Migrate incrementally
+Try the [calculator](../02_calculator_lite/) for multiple skills, then [file handling](../03_file_handling_lite/) or [authentication](../05_auth_lite/). For protocol coverage, see the [feature matrix](../../../README.md#feature-matrix).
 
----
-
-## 📚 Learning Path
-
-1. **Start here**: Understand this Hello World example
-2. **Compare**: Look at the [Google SDK version](../01_hello_world_google/) to see what's abstracted
-3. **Next**: Try the [Calculator example](../02_calculator_lite/) for multiple skills
-4. **Advanced**: Explore [File Handling](../03_file_handling_lite/) or [Authentication](../05_auth_lite/)
-
----
-
-## 🐛 Troubleshooting
-
-**Port already in use:**
-```python
-agent.run(port=8788)  # Use different port
-```
-
-**Module not found:**
-```bash
-source venv/bin/activate
-pip install -r requirements.txt
-```
-
-**Want to see debug logs:**
-```python
-agent.run(log_level="debug")
-```
-
----
-
-## 💡 Pro Tips
-
-1. **Use async functions**: All skills should be `async def`
-2. **Type hints matter**: They're used for validation and documentation
-3. **Test early**: Use `AgentTestClient` for rapid iteration
-4. **Read the agent card**: Visit `/.well-known/agent-card.json` to see auto-generated schemas
+If port 8787 is busy, change the last line of `agent.py` to `agent.run(host="127.0.0.1", port=8788)`. Use the same port when calling the agent.

@@ -2,10 +2,12 @@
 Agent demonstrating async operations.
 
 Run with: python examples/03_async_agent.py
-Test with: a2a-lite test http://localhost:8787 fetch_data -p url=https://httpbin.org/json
+Test with: a2a-lite test http://localhost:8787 fetch_data -p url=http://localhost:8787/.well-known/agent-card.json
 """
+
 import asyncio
-from typing import Dict, Any, List
+from typing import Any
+
 from a2a_lite import Agent
 
 agent = Agent(
@@ -26,7 +28,7 @@ async def delay(seconds: float = 1.0) -> dict:
 
 
 @agent.skill("fetch_data", description="Fetch data from a URL")
-async def fetch_data(url: str) -> Dict[str, Any]:
+async def fetch_data(url: str) -> dict[str, Any]:
     """Fetches JSON data from the given URL."""
     import httpx
 
@@ -41,7 +43,7 @@ async def fetch_data(url: str) -> Dict[str, Any]:
 
 
 @agent.skill("parallel_fetch", description="Fetch multiple URLs in parallel")
-async def parallel_fetch(urls: List[str]) -> Dict[str, Any]:
+async def parallel_fetch(urls: list[str]) -> dict[str, Any]:
     """Fetches multiple URLs concurrently."""
     import httpx
 

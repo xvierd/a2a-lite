@@ -42,6 +42,7 @@ from a2a.types import (
     AgentSkill,
     TaskState,
 )
+from skills import SKILL_REGISTRY, SkillError
 
 # Configure logging
 logging.basicConfig(
@@ -51,52 +52,6 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 AGENT_URL = "http://localhost:8788/"
-
-
-# =============================================================================
-# Calculator Operations
-# =============================================================================
-
-class CalculatorError(Exception):
-    """Exception for calculator execution errors."""
-    pass
-
-
-def add(a: float, b: float) -> dict:
-    """Add two numbers."""
-    return {"result": a + b}
-
-
-def subtract(a: float, b: float) -> dict:
-    """Subtract b from a."""
-    return {"result": a - b}
-
-
-def multiply(a: float, b: float) -> dict:
-    """Multiply two numbers."""
-    return {"result": a * b}
-
-
-def divide(a: float, b: float) -> dict:
-    """Divide a by b."""
-    if b == 0:
-        raise CalculatorError("Division by zero is not allowed")
-    return {"result": a / b, "remainder": a % b}
-
-
-def power(base: float, exponent: float) -> dict:
-    """Raise base to the power of exponent."""
-    return {"result": base ** exponent}
-
-
-# Skill registry mapping skill IDs to functions
-SKILL_REGISTRY = {
-    "add": add,
-    "subtract": subtract,
-    "multiply": multiply,
-    "divide": divide,
-    "power": power,
-}
 
 
 # =============================================================================
@@ -230,7 +185,7 @@ class CalculatorExecutor(AgentExecutor):
                 )])
             )
             return
-        except CalculatorError as e:
+        except SkillError as e:
             await updater.failed(
                 message=updater.new_agent_message([_text_part(str(e))])
             )

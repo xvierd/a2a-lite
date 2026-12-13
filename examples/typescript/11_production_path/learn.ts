@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import {
   Agent,
   APIKeyAuth,
-  TaskContext,
   callRemoteSkill,
   callRemoteSkillWithHandle,
   streamRemoteSkill,
@@ -14,9 +13,8 @@ const agent = new Agent({
 });
 agent.skill("hello", async ({ name }) => `Hello, ${name}!`);
 agent.skill("identify", { task: true, taskContext: true }, async ({ task }) => {
-  const context = task as TaskContext;
-  await context.update("working", "Keeping the protocol task ID", 0.5);
-  return context.taskId;
+  await task.update("working", "Keeping the protocol task ID", 0.5);
+  return task.taskId;
 });
 agent.skill("count", { streaming: true }, async function* () {
   yield "one";

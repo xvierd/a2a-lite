@@ -19,6 +19,7 @@ from artifact_peer import artifact_peer
 from run import TOKEN
 
 CARD = "/.well-known/agent-card.json"
+ADK_VERSION = os.environ.get("A2ALITE_ADK_VERSION", "2.16.1")
 PLAIN = "Hola, ¿me puedes saludar?"
 MODES = pytest.mark.parametrize(
     "legacy", (True, False), ids=("legacy", "new-integration")
@@ -27,7 +28,8 @@ MODES = pytest.mark.parametrize(
 
 @pytest.fixture(scope="module", autouse=True)
 def check_versions(record_testsuite_property):
-    for package, expected in [("google-adk", "2.15.0"), ("a2a-sdk", "1.3.1")]:
+    assert ADK_VERSION in {"2.15.0", "2.16.1"}
+    for package, expected in [("google-adk", ADK_VERSION), ("a2a-sdk", "1.4.1")]:
         actual = version(package)
         record_testsuite_property(package, actual)
         assert actual == expected, f"{package} {actual}, expected {expected}"
@@ -141,6 +143,15 @@ def test_stream(peer, legacy):
         assert response(events[-1])["status"]["state"] == "TASK_STATE_COMPLETED"
 
 
+@MODES
+def test_task_result_saved_once(peer, legacy):
+    for events in asyncio.run(run_turn(peer, legacy, skill("taskProbe"), True)):
+        assert not any(event.error_code or event.error_message for event in events)
+        task = response(events[-1])
+        assert task["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert texts(events) == [task["id"]]
+
+
 def assert_failure(events):
     assert response(events[-1]).get("status", {}).get("state") == "TASK_STATE_FAILED"
     assert events[-1].error_code == "A2A_TASK_FAILED"
@@ -176,13 +187,27 @@ def test_configured_text_entry(text_peer, text, expected):
 
 
 @MODES
-def test_fragmented_artifact_without_last_chunk(legacy):
-    with artifact_peer() as url:
+@pytest.mark.parametrize("mark_last", (True, False), ids=("marked", "unmarked"))
+def test_fragmented_artifact(legacy, mark_last):
+    with artifact_peer(mark_last) as url:
         live, saved = asyncio.run(run_turn(url, legacy, "send pieces", True))
-    assert texts(ev for ev in live if ev.partial) == ["first ", "second"]
+    partials = texts(ev for ev in live if ev.partial)
+    combines = ADK_VERSION == "2.15.0"
+    assert partials == (
+        ["first ", "second"] if combines or not mark_last else ["first "]
+    )
     for events in (live, saved):
         assert not any(ev.error_code or ev.error_message for ev in events)
-        (final,) = [ev for ev in events if not ev.partial and texts([ev])]
-        assert "".join(texts([final])) == "first second"
-        assert response(events[-1])["status"]["state"] == "TASK_STATE_COMPLETED"
+        finals = [ev for ev in events if not ev.partial and texts([ev])]
+        if mark_last or combines:
+            (final,) = finals
+            # 2.16.1 persists only the explicitly marked fragment as content.
+            expected = "first second" if combines else "second"
+            assert "".join(texts([final])) == expected
+        else:
+            # Newer ADK releases do not infer a final chunk from task completion.
+            assert not finals
+        task = response(events[-1])
+        assert task["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert task["artifacts"][0]["parts"] == [{"text": "first "}, {"text": "second"}]
     assert not any(ev.partial for ev in saved)

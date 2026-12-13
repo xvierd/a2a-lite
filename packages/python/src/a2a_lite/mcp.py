@@ -6,7 +6,7 @@ Wraps the official ``mcp`` Python SDK to let skills call MCP tools.
 Requires: pip install a2a-lite[mcp]
 
 Example:
-    agent.add_mcp_server("http://localhost:5001")
+    agent.add_mcp_server("http://localhost:5001/mcp")
 
     @agent.skill("research")
     async def research(query: str, mcp: MCPClient) -> str:
@@ -16,8 +16,12 @@ Example:
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 from typing import Any
+
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +32,20 @@ class MCPError(Exception):
     pass
 
 
-class ToolNotFoundError(MCPError):
+class ToolNotFoundError(MCPError, ValueError):
     """Raised when a tool is not found on any MCP server."""
 
     pass
+
+
+def _legacy_endpoint(error: Exception) -> bool:
+    """Recognize rejected initialization POSTs, including AnyIO exception groups."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in (404, 405)
+    # The SDK translates HTTP 404 into a session-terminated protocol error.
+    if getattr(getattr(error, "error", None), "code", None) == 32600 and str(error) == "Session terminated":
+        return True
+    return any(_legacy_endpoint(exc) for exc in getattr(error, "exceptions", ()))
 
 
 class MCPClient:
@@ -44,14 +58,16 @@ class MCPClient:
         server_urls: List of MCP server URLs to connect to.
 
     Example:
-        mcp = MCPClient(server_urls=["http://localhost:5001"])
-        result = await mcp.call_tool("web_search", query="A2A protocol")
-        tools = await mcp.list_tools()
+        async with MCPClient(server_urls=["http://localhost:5001/mcp"]) as mcp:
+            result = await mcp.call_tool("web_search", query="A2A protocol")
+            tools = await mcp.list_tools()
     """
 
     def __init__(self, server_urls: list[str] | None = None) -> None:
-        self._server_urls: list[str] = list(server_urls) if server_urls else []
+        self._server_urls = list(dict.fromkeys(server_urls or []))
         self._sessions: dict[str, Any] = {}
+        self._owners: dict[str, tuple[asyncio.Event, asyncio.Task[None]]] = {}
+        self._closing = asyncio.Event()
 
     def add_server(self, url: str) -> None:
         """Add an MCP server URL.
@@ -59,7 +75,8 @@ class MCPClient:
         Args:
             url: The MCP server URL.
         """
-        self._server_urls.append(url)
+        if url not in self._server_urls:
+            self._server_urls.append(url)
 
     async def _get_session(self, url: str) -> Any:
         """Get or create an MCP client session for a server URL.
@@ -73,20 +90,59 @@ class MCPClient:
         Raises:
             ImportError: If the ``mcp`` package is not installed.
         """
+        if self._closing.is_set():
+            raise MCPError("MCP client closed")
         if url in self._sessions:
             return self._sessions[url]
 
+        if url not in self._owners:
+            # AnyIO requires transport and ClientSession contexts to enter and
+            # exit in the same task, even when different callers use close().
+            ready = asyncio.Event()
+            owner = asyncio.create_task(self._serve_session(url, ready))
+            self._owners[url] = ready, owner
+
+            def finished(task: asyncio.Task[None]) -> None:
+                self._owners.pop(url, None)
+                self._sessions.pop(url, None)
+                if not task.cancelled():
+                    error = task.exception()
+                    if error and ready.is_set():
+                        logger.warning("Error closing MCP session for %s", url, exc_info=error)
+                ready.set()
+
+            owner.add_done_callback(finished)
+
+        ready, owner = self._owners[url]
+        await ready.wait()
+        if self._closing.is_set() or owner.cancelled():
+            raise MCPError("MCP client closed")
+        if owner.done():
+            owner.result()  # Propagate initialization failures to every waiter.
+            raise MCPError("MCP session closed")
+        return self._sessions[url]
+
+    async def _serve_session(self, url: str, ready: asyncio.Event) -> None:
         try:
             from mcp import ClientSession
             from mcp.client.sse import sse_client
+            from mcp.client.streamable_http import streamable_http_client
         except ImportError:
             raise ImportError("MCP integration requires the 'mcp' package. Install it with: pip install a2a-lite[mcp]")
 
-        read_stream, write_stream = sse_client(url)
-        session = ClientSession(read_stream, write_stream)
-        await session.initialize()
-        self._sessions[url] = session
-        return session
+        async def connect(transport: Any) -> None:
+            async with transport as streams, ClientSession(streams[0], streams[1]) as session:
+                await session.initialize()
+                self._sessions[url] = session
+                ready.set()
+                await self._closing.wait()
+
+        try:
+            await connect(streamable_http_client(url))
+        except Exception as error:
+            if ready.is_set() or not _legacy_endpoint(error):
+                raise
+            await connect(sse_client(url))
 
     async def call_tool(
         self,
@@ -120,62 +176,34 @@ class MCPClient:
                 result = await session.call_tool(tool_name, arguments=kwargs)
                 return _extract_mcp_content(result)
             except Exception as e:
-                # Check if this is a "tool not found" error
-                # First try to detect specific MCP SDK exceptions
-                if self._is_tool_not_found_error(e):
+                if self._is_tool_not_found_error(e, tool_name):
                     last_error = e
                     continue
-                # Otherwise re-raise the original error
                 raise
 
         # Tool not found on any server
-        raise ValueError(f"Tool '{tool_name}' not found on any MCP server. Servers: {urls}") from last_error
+        raise ToolNotFoundError(f"Tool '{tool_name}' not found on any MCP server. Servers: {urls}") from last_error
 
-    def _is_tool_not_found_error(self, error: Exception) -> bool:
-        """Check if an exception indicates a tool was not found.
-
-        This method attempts to detect tool-not-found errors without relying
-        solely on fragile string matching. It tries:
-        1. Check for specific MCP SDK exception types
-        2. Check for common error code patterns
-        3. Fallback to checking error message content
-
-        Args:
-            error: The exception to check.
-
-        Returns:
-            True if the error indicates the tool was not found.
-        """
-        # Try to detect specific MCP SDK exception types
+    def _is_tool_not_found_error(self, error: Exception, tool_name: str | None = None) -> bool:
+        """Allow a retry only when the requested tool is missing."""
         error_type = type(error).__name__.lower()
         if "tool" in error_type and ("notfound" in error_type or "missing" in error_type):
             return True
 
-        # Check for common error attributes (some SDKs use error codes)
-        if hasattr(error, "code"):
-            code = getattr(error, "code", None)
-            if code in ("TOOL_NOT_FOUND", "METHOD_NOT_FOUND", -32601):
-                return True
-
-        # Check error message as last resort (more specific patterns first)
-        error_str = str(error).lower()
-        specific_patterns = [
-            "unknown tool",
-            "tool not found",
-            "tool '",
-            'tool "',
-            "no tool named",
-            "tool does not exist",
-        ]
-        for pattern in specific_patterns:
-            if pattern in error_str:
-                return True
-
-        # Generic "not found" only if tool is mentioned
-        if "not found" in error_str and "tool" in error_str:
+        code = getattr(error, "code", getattr(getattr(error, "error", None), "code", None))
+        if code in ("TOOL_NOT_FOUND", "METHOD_NOT_FOUND", -32601):
             return True
 
-        return False
+        match = re.fullmatch(
+            r"(?:unknown tool|tool not found|no tool named)(?:[:\s]+(\S+))?"
+            r"|tool(?: (\S+))? (?:not found|does not exist|is missing)",
+            str(error),
+            flags=re.IGNORECASE,
+        )
+        if not match:
+            return False
+        missing = match[1] or match[2]
+        return not missing or not tool_name or missing.strip("'\"") == tool_name
 
     async def list_tools(
         self,
@@ -196,18 +224,29 @@ class MCPClient:
             try:
                 session = await self._get_session(url)
                 response = await session.list_tools()
-                for tool in response.tools:
-                    all_tools.append(
-                        {
-                            "name": tool.name,
-                            "description": getattr(tool, "description", ""),
-                            "input_schema": getattr(tool, "inputSchema", {}),
-                            "server_url": url,
-                        }
-                    )
+                seen: set[str] = set()
+                while True:
+                    for tool in response.tools:
+                        all_tools.append(
+                            {
+                                "name": tool.name,
+                                "description": getattr(tool, "description", ""),
+                                "input_schema": getattr(tool, "inputSchema", {}),
+                                "server_url": url,
+                            }
+                        )
+                    cursor = getattr(response, "nextCursor", None)
+                    if not isinstance(cursor, str) or not cursor or cursor in seen:
+                        break
+                    from mcp.types import PaginatedRequestParams
+
+                    seen.add(cursor)
+                    response = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
             except ImportError:
                 raise
             except Exception:
+                if self._closing.is_set():
+                    raise
                 logger.warning("Failed to list tools from %s", url, exc_info=True)
 
         return all_tools
@@ -231,12 +270,20 @@ class MCPClient:
             raise ValueError("No MCP server URLs configured")
 
         session = await self._get_session(url)
-        result = await session.read_resource(uri)
-        return result
+        return await session.read_resource(uri)
 
     async def close(self) -> None:
-        """Close all MCP sessions."""
-        for url, session in self._sessions.items():
+        """Stop pending handshakes and let the SDK terminate open sessions."""
+        self._closing.set()
+        owners = list(self._owners.values())
+        for ready, owner in owners:
+            if not ready.is_set():
+                owner.cancel()
+        if owners:
+            await asyncio.gather(*(owner for _, owner in owners), return_exceptions=True)
+
+        # Sessions supplied directly, outside the SDK context managers.
+        for url, session in list(self._sessions.items()):
             try:
                 await session.close()
             except Exception:
@@ -266,6 +313,11 @@ def _extract_mcp_content(result: Any) -> Any:
     """
     if hasattr(result, "content"):
         contents = result.content
+        if getattr(result, "isError", False) is True:
+            message = next((item.text for item in contents if hasattr(item, "text")), "MCP tool failed")
+            raise MCPError(message)
+        if not contents and isinstance(getattr(result, "structuredContent", None), dict):
+            return result.structuredContent
         if len(contents) == 1:
             item = contents[0]
             if hasattr(item, "text"):

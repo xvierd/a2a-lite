@@ -1,0 +1,110 @@
+{
+  "version": "1.4.0",
+  "sourceBase": "90510268b37620cfce8558f98cb456f03a90d08b",
+  "trackedWorktreeDirty": true,
+  "python": [
+    {
+      "python": "3.10",
+      "a2a-sdk": "1.2.2",
+      "passed": 805,
+      "skipped": 18,
+      "postgres": false,
+      "coverageWithBranches": "91.44%"
+    },
+    {
+      "python": "3.11",
+      "a2a-sdk": "1.3.1",
+      "passed": 805,
+      "skipped": 18,
+      "postgres": false,
+      "coverageWithBranches": "91.49%"
+    },
+    {
+      "python": "3.12",
+      "a2a-sdk": "1.4.1",
+      "passed": 822,
+      "skipped": 1,
+      "postgres": true,
+      "coverageWithBranches": "92.00%"
+    },
+    {
+      "python": "3.13",
+      "a2a-sdk": "1.4.1",
+      "passed": 805,
+      "skipped": 18,
+      "postgres": false,
+      "coverageWithBranches": "91.40%"
+    }
+  ],
+  "typescript": [
+    {
+      "node": "20.19.6",
+      "@a2a-js/sdk": "1.3.0",
+      "passed": 552,
+      "skipped": 18,
+      "postgres": false
+    },
+    {
+      "node": "22.19.0",
+      "@a2a-js/sdk": "1.3.0",
+      "passed": 570,
+      "skipped": 0,
+      "postgres": true,
+      "lineCoverage": "92.67%"
+    },
+    {
+      "node": "24.19.0",
+      "@a2a-js/sdk": "1.3.0",
+      "passed": 552,
+      "skipped": 18,
+      "postgres": false
+    }
+  ],
+  "examples": {
+    "packageScripts": {
+      "python": {
+        "passed": 19,
+        "partial": 5
+      },
+      "typescript": {
+        "passed": 18,
+        "partial": 4,
+        "typechecked": 22
+      }
+    },
+    "standalonePythonLiteTestsPassed": 54,
+    "standalonePythonSDKCalculatorTestsPassed": 12,
+    "quickStartsOverHTTP": [
+      "README_ES.md Python",
+      "README_ES.md TypeScript",
+      "README.md Python",
+      "README.md TypeScript"
+    ],
+    "releaseReviewer": {
+      "pythonCorrect": 20,
+      "typescriptCorrect": 20,
+      "casesPerVerifier": 20,
+      "liveModel": false
+    }
+  },
+  "dependencies": {
+    "npmAudit": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "pipAudit": {
+      "packagesChecked": 68,
+      "excludes": "editable project",
+      "knownAdvisories": 0
+    }
+  },
+  "localBuildSHA256": {
+    "a2a-lite-1.4.0.tgz": "ad9b5ab5ba3b7318260a24ecd455aa46a077ec51aacf97c16c66aa13217ac73b",
+    "a2a_lite-1.4.0-py3-none-any.whl": "f12e2b9e486d6c969a2169c300d8d43d1452810c0c4c133415fddc9e21bbf230",
+    "a2a_lite-1.4.0.tar.gz": "7b1c363a09ae4a8715abfe9bb4091b9c866ab95ae6615351d24e42e9f9e918f9"
+  }
+}

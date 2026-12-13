@@ -8,6 +8,8 @@ import os
 import json
 from typing import List, Dict, Any, Optional, AsyncGenerator
 
+ChatResponse = Dict[str, Any] | AsyncGenerator[str, None]
+
 # Try to import LLM libraries
 try:
     import openai
@@ -72,7 +74,7 @@ class LLMClient:
         tools: Optional[List[Dict]] = None,
         temperature: float = 0.7,
         stream: bool = False
-    ) -> Dict[str, Any]:
+    ) -> ChatResponse:
         """
         Send chat completion request.
         
@@ -80,10 +82,10 @@ class LLMClient:
             messages: List of message dicts with role and content
             tools: Optional tool definitions for function calling
             temperature: Sampling temperature (0.0 - 2.0)
-            stream: Whether to stream response (not fully implemented)
+            stream: Return an async iterator of text chunks
             
         Returns:
-            Response dict with content and optional tool_calls
+            Response dict with content and optional tool_calls, or a text stream
         """
         if self.provider == "openai":
             return await self._openai_chat(messages, tools, temperature, stream)
@@ -96,7 +98,7 @@ class LLMClient:
         tools: Optional[List[Dict]],
         temperature: float,
         stream: bool
-    ) -> Dict[str, Any]:
+    ) -> ChatResponse:
         """OpenAI chat completion implementation."""
         params = {
             "model": self.model,
@@ -111,7 +113,7 @@ class LLMClient:
         
         if stream:
             # Return async generator for streaming
-            return await self._openai_stream(params)
+            return self._openai_stream(params)
         
         response = await self.client.chat.completions.create(**params)
         
@@ -139,7 +141,7 @@ class LLMClient:
         stream = await self.client.chat.completions.create(**params)
         
         async for chunk in stream:
-            if chunk.choices[0].delta.content:
+            if chunk.choices and chunk.choices[0].delta.content:
                 yield chunk.choices[0].delta.content
     
     async def _anthropic_chat(
@@ -148,7 +150,7 @@ class LLMClient:
         tools: Optional[List[Dict]],
         temperature: float,
         stream: bool
-    ) -> Dict[str, Any]:
+    ) -> ChatResponse:
         """Anthropic chat completion implementation."""
         # Separate system message from chat messages
         system_msg = None
@@ -187,7 +189,7 @@ class LLMClient:
             params["tools"] = anthropic_tools
         
         if stream:
-            return await self._anthropic_stream(params)
+            return self._anthropic_stream(params)
         
         response = await self.client.messages.create(**params)
         

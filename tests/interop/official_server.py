@@ -93,6 +93,6 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=["server"])
     parser.add_argument("--port", type=int, required=True)
     args = parser.parse_args()
-    if version("a2a-sdk") != "1.3.1":
-        parser.error("The official reference server requires a2a-sdk[http-server]==1.3.1")
+    if version("a2a-sdk") != "1.4.1":
+        parser.error("The official reference server requires a2a-sdk[http-server]==1.4.1")
     uvicorn.run(build_app(args.port), host="127.0.0.1", port=args.port, log_level="warning")

@@ -6,20 +6,25 @@
  *
  * Usage:
  *   # Terminal 1 — start the weather agent
- *   npx ts-node examples/17_multi_agent_network.ts weather
+ *   npx tsx examples/17_multi_agent_network.ts weather
  *
  *   # Terminal 2 — start the hotel agent
- *   npx ts-node examples/17_multi_agent_network.ts hotels
+ *   npx tsx examples/17_multi_agent_network.ts hotels
  *
  *   # Terminal 3 — start the orchestrator (default)
- *   npx ts-node examples/17_multi_agent_network.ts
+ *   npx tsx examples/17_multi_agent_network.ts
  *
  * Then call the orchestrator:
- *   curl -X POST http://localhost:8787 \
+ *   curl -X POST http://127.0.0.1:8787 \
  *     -H "Content-Type: application/json" \
- *     -d '{"jsonrpc":"2.0","method":"message/send","id":"1","params":{"message":{"role":"user","parts":[{"kind":"text","text":"{\"skill\":\"plan_trip\",\"params\":{\"city\":\"Tokyo\"}}"}],"messageId":"m1"}}}'
+ *     -H "A2A-Version: 1.0" \
+ *     -d '{"jsonrpc":"2.0","method":"SendMessage","id":"1","params":{"message":{"role":"ROLE_USER","parts":[{"text":"{\"skill\":\"plan_trip\",\"params\":{\"city\":\"Tokyo\"}}"}],"messageId":"m1"}}}'
  */
-import { Agent, AgentNetwork } from '../src';
+import { z } from 'zod';
+import { Agent, AgentNetwork } from '../src/index.js';
+
+const location = z.object({ city: z.string() });
+const hotelSearch = location.extend({ checkin: z.string().optional(), checkout: z.string().optional() });
 
 // --- Weather Agent (port 8788) ---
 
@@ -29,7 +34,8 @@ function createWeatherAgent(): Agent {
     description: 'Provides weather forecasts for cities',
   });
 
-  agent.skill('forecast', async ({ city }: { city: string }) => {
+  agent.skill('forecast', async (params) => {
+    const { city } = location.parse(params);
     // Simulated weather data
     const forecasts: Record<string, object> = {
       tokyo: { temp: 22, condition: 'Partly Cloudy', humidity: 65 },
@@ -40,7 +46,8 @@ function createWeatherAgent(): Agent {
     return forecasts[key] ?? { temp: 20, condition: 'Unknown', humidity: 50 };
   });
 
-  agent.skill('alerts', async ({ city }: { city: string }) => {
+  agent.skill('alerts', async (params) => {
+    const { city } = location.parse(params);
     // Simulated weather alerts
     const alerts: Record<string, string[]> = {
       tokyo: ['Typhoon warning in effect'],
@@ -60,7 +67,8 @@ function createHotelAgent(): Agent {
     description: 'Searches for hotel availability and pricing',
   });
 
-  agent.skill('search', async ({ city, checkin, checkout }: { city: string; checkin?: string; checkout?: string }) => {
+  agent.skill('search', async (params) => {
+    const { city, checkin, checkout } = hotelSearch.parse(params);
     // Simulated hotel data
     const hotels: Record<string, object[]> = {
       tokyo: [
@@ -92,8 +100,8 @@ function createHotelAgent(): Agent {
 
 function createOrchestratorAgent(): Agent {
   const network = new AgentNetwork();
-  network.add('weather', 'http://localhost:8788');
-  network.add('hotels', 'http://localhost:8789');
+  network.add('weather', 'http://127.0.0.1:8788');
+  network.add('hotels', 'http://127.0.0.1:8789');
 
   const orchestrator = new Agent({
     name: 'TravelPlanner',
@@ -102,7 +110,8 @@ function createOrchestratorAgent(): Agent {
   });
 
   // Plan a full trip by delegating to sub-agents
-  orchestrator.skill('plan_trip', async ({ city }: { city: string }) => {
+  orchestrator.skill('plan_trip', async (params) => {
+    const { city } = location.parse(params);
     const [weather, hotels] = await Promise.all([
       orchestrator.delegate('weather', 'forecast', { city }),
       orchestrator.delegate('hotels', 'search', { city }),
@@ -111,7 +120,8 @@ function createOrchestratorAgent(): Agent {
   });
 
   // Check weather alerts across all known cities
-  orchestrator.skill('check_alerts', async ({ city }: { city: string }) => {
+  orchestrator.skill('check_alerts', async (params) => {
+    const { city } = location.parse(params);
     const alerts = await orchestrator.delegate('weather', 'alerts', { city });
     return { city, alerts };
   });
@@ -121,13 +131,13 @@ function createOrchestratorAgent(): Agent {
     return network.list();
   });
 
-  // Broadcast a request to all agents (using network.call directly)
+  // Each agent advertises its own skills on its discovery endpoint.
   orchestrator.skill('network_status', async () => {
     const agents = network.list();
     const status: Record<string, string> = {};
     for (const name of Object.keys(agents)) {
       try {
-        await network.call(name, 'forecast', { city: 'test' });
+        await network.discover(name);
         status[name] = 'online';
       } catch {
         status[name] = 'offline';
@@ -146,17 +156,17 @@ const role = process.argv[2] ?? 'orchestrator';
 switch (role) {
   case 'weather': {
     const agent = createWeatherAgent();
-    agent.run({ port: 8788 });
+    await agent.run({ host: '127.0.0.1', port: 8788 });
     break;
   }
   case 'hotels': {
     const agent = createHotelAgent();
-    agent.run({ port: 8789 });
+    await agent.run({ host: '127.0.0.1', port: 8789 });
     break;
   }
   default: {
     const agent = createOrchestratorAgent();
-    agent.run({ port: 8787 });
+    await agent.run({ host: '127.0.0.1' });
     break;
   }
 }

@@ -37,6 +37,16 @@ from .utils import _is_or_subclass, extract_function_schemas
 logger = logging.getLogger(__name__)
 
 
+def _authority_host(host: str) -> str:
+    """Bracket an IPv6 literal when joining it to a port."""
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
+def _display_host(host: str) -> str:
+    """Advertise a connectable URL for local wildcard listeners."""
+    return "localhost" if host in ("0.0.0.0", "::", "[::]") else _authority_host(host)
+
+
 @dataclass
 class Agent:
     """
@@ -438,7 +448,7 @@ class Agent:
             entry = self._skills.get(self.free_text_skill)
             if entry is None:
                 raise ValueError(f"Unknown free_text_skill: {self.free_text_skill!r}")
-            injected = [entry.task_context_param, entry.auth_param, entry.mcp_param if self._mcp_servers else None]
+            injected = [entry.task_context_param, entry.auth_param, entry.mcp_param]
             if "message" in injected:
                 raise ValueError("free_text_skill must accept the user's text in its message parameter")
             arguments = {"message": "", **{param: None for param in injected if param}}
@@ -462,7 +472,7 @@ class Agent:
             )
             skills.append(skill)
 
-        url = self.url or f"http://{host}:{port}"
+        url = self.url or f"http://{_display_host(host)}:{port}"
 
         supported_interfaces = [
             AgentInterface(url=url, protocol_binding="JSONRPC", protocol_version="1.0"),
@@ -577,7 +587,7 @@ class Agent:
         console = Console()
 
         # Build components
-        display_host = "localhost" if host == "0.0.0.0" else host
+        display_host = _display_host(host)
 
         # Build display info
         skills_list = "\n".join(
@@ -660,7 +670,7 @@ class Agent:
                 event = {
                     "skill": skill_name,
                     "result": result,
-                    "status": "completed",
+                    "status": ctx.metadata.get("task_status", "completed"),
                     "timestamp": _time.time(),
                     "agent": agent_name,
                 }
@@ -808,7 +818,7 @@ class Agent:
                 "gRPC support is EXPERIMENTAL and requires extra dependencies. Install with: pip install a2a-lite[grpc]"
             ) from e
 
-        display_host = "localhost" if host == "0.0.0.0" else host
+        display_host = _display_host(host)
         agent_card = self.build_agent_card(display_host, port, grpc_url=f"{display_host}:{port}")
         # This server only exposes gRPC; do not advertise unavailable HTTP ports.
         grpc_interface = agent_card.supported_interfaces[-1]
@@ -830,7 +840,7 @@ class Agent:
         a2a_pb2_grpc.add_A2AServiceServicer_to_server(
             GrpcHandler(request_handler, context_builder=AuthenticatedGrpcContextBuilder()), server
         )
-        server.add_insecure_port(f"{host}:{port}")
+        server.add_insecure_port(f"{_authority_host(host)}:{port}")
         return ManagedGrpcServer(server, request_handler)
 
     def run_grpc(  # pragma: no cover
@@ -853,7 +863,7 @@ class Agent:
         With options:
             agent.run_grpc(port=50052)
         """
-        display_host = "localhost" if host == "0.0.0.0" else host
+        display_host = _display_host(host)
 
         logger.warning("gRPC transport is EXPERIMENTAL - expect rough edges")
         logger.info("gRPC (experimental) server on %s:%d", display_host, port)

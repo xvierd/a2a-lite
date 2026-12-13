@@ -5,15 +5,14 @@
 
 **A2A Lite is an educational wrapper for learning A2A and building proofs of concept.** It provides a small API over the official TypeScript SDK. Use the official specification and SDK as the reference for protocol behavior and production integrations. [A2A specification](https://a2a-protocol.org/v1.0.1/specification/) · [Official TypeScript SDK](https://github.com/a2aproject/a2a-js)
 
-> **v1.3.0 — A2A Protocol v1.0.** Uses the official [`@a2a-js/sdk 1.3.0`](https://github.com/a2aproject/a2a-js/releases/tag/v1.3.0). The latest protocol specification is [v1.0.1](https://github.com/a2aproject/A2A/releases/tag/v1.0.1); the wire version remains `1.0`.
+> **v1.4.0 — A2A Protocol v1.0.** Uses the official [`@a2a-js/sdk 1.3.0`](https://github.com/a2aproject/a2a-js/releases/tag/v1.3.0). The latest protocol specification is [v1.0.1](https://github.com/a2aproject/A2A/releases/tag/v1.0.1); the wire version remains `1.0`.
 > - The server exposes JSON-RPC and REST (HTTP+JSON). The Lite client uses JSON-RPC. Both support SSE. The discovery card lives at `/.well-known/agent-card.json`.
 > - **gRPC:** not implemented in TypeScript yet (Python has experimental `run_grpc`; see root Feature Matrix).
-> - Requires **Node.js >= 20**. No v0.3 compatibility.
+> - Requires **Node.js >= 20**. For CommonJS use Node 20.19.6 or a current Node 22 or 24 release. Older Node 20.11.1 can load the ESM entry but fails loading the SDK’s CommonJS dependency on `jose`.
 > - Experimental **signed Agent Cards** via `signAgentCard` / `verifyAgentCard`.
 > - See [MIGRATION.md](https://github.com/xvierd/a2a-lite/blob/main/MIGRATION.md).
 
-Version 1.3.0 adds task pagination, SSE subscriptions to running tasks, and typed access
-to messages and artifacts. The client verifies the request ID and JSON-RPC version on
+In 1.4.0 a generator can pause or fail without being marked complete. A completed task emits its result once as an artifact. The client supports pagination, subscriptions and typed access to messages and artifacts. The client verifies the request ID and JSON-RPC version on
 each response. A peer error raises `RemoteAgentError` with its `code`, `data` and original
 `response`, including errors returned after streaming has begun.
 
@@ -68,13 +67,12 @@ Start with the runnable [Message → Task → stream → authenticated → durab
 It requires no external LLM or callback receiver. Its first four steps run locally without PostgreSQL.
 
 ```typescript
-import { Agent, TaskContext, callRemoteSkillWithHandle } from 'a2a-lite';
+import { Agent, callRemoteSkillWithHandle } from 'a2a-lite';
 
 const agent = new Agent({ name: 'Tasks', description: 'One real task ID' });
-agent.skill('identify', { task: true, taskContext: true }, async ({ task }) => {
-  const context = task as TaskContext;
-  await context.update('working', 'Halfway', 0.5);
-  return context.taskId;
+agent.skill('identify', { taskContext: true }, async ({ task }) => {
+  await task.update('working', 'Halfway', 0.5);
+  return task.taskId;
 });
 const runtime = await agent.start({ host: '127.0.0.1', port: 0 });
 try {
@@ -346,18 +344,30 @@ use the stable `identities` mapping shown above.
 
 ### File Handling
 
-Convert inline file data explicitly; JSON parameters do not preserve class instances:
+Use `parts` to bind one file and one JSON object to typed parameters. Each declared parameter is required. Send a native part or its A2A representation by name in `params`. Duplicating a value across the two sources fails validation.
 
 ```typescript
-import { FilePart } from 'a2a-lite';
+import { Artifact } from 'a2a-lite';
 
-// Call with params: { filename: 'note.txt', raw: Buffer.from('Hello').toString('base64') }
-agent.skill('analyze', async ({ filename, raw }) => {
-  const file = FilePart.fromA2A({ filename, raw });
-  const content = await file.readText();
-  return { name: file.name, size: content.length };
-});
+agent.skill('inspect', { task: true, parts: { file: 'doc', data: 'meta' } }, async ({ doc, meta }) =>
+  new Artifact({ name: 'proof' }).addText('received').addData(meta.data).addFile(doc),
+);
 ```
+
+The file uses `raw` (base64) or `url`, with `filename` and `mediaType`. Returning a `FilePart`, `DataPart` or `Artifact` preserves native parts. Task mode preserves the artifact name and description.
+
+### MCP tools
+
+Install `npm install @modelcontextprotocol/sdk@^1.24.0`. The client loads the optional peer when a tool or resource is requested. Use a Streamable HTTP endpoint or a legacy SSE endpoint.
+
+```typescript
+agent.addMcpServer('http://localhost:3001/mcp');
+agent.skill('research', { mcp: true }, async ({ mcp, query }) =>
+  mcp.callTool('web_search', { query }),
+);
+```
+
+You can name the injected parameter with `{ mcp: 'tools' }`. The managed runtime closes its sessions on shutdown. Close a standalone `MCPClient` using `await client.close()` in a `finally` block.
 
 ### Lifecycle Hooks
 

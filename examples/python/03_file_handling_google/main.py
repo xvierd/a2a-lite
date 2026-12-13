@@ -25,7 +25,7 @@ from typing import Any, Dict, Optional
 import uvicorn
 from starlette.applications import Starlette
 
-from a2a.helpers import new_task_from_user_message
+from a2a.helpers import get_data_parts, new_task_from_user_message
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
 from a2a.server.request_handlers import DefaultRequestHandler
@@ -198,7 +198,7 @@ class FileAgentExecutor(AgentExecutor):
                 # Try to parse as JSON skill call
                 try:
                     data = json.loads(part.text)
-                    if "skill" in data:
+                    if isinstance(data, dict) and "skill" in data:
                         skill_name = data.get("skill")
                         skill_params = data.get("params", {})
                         continue
@@ -223,8 +223,9 @@ class FileAgentExecutor(AgentExecutor):
                 file_part = part
 
             elif part.HasField("data"):
-                data = dict(part.data)
-                if "skill" in data:
+                # The SDK decodes protobuf Value, including nested parameters.
+                data = get_data_parts([part])[0]
+                if isinstance(data, dict) and "skill" in data:
                     skill_name = data.get("skill")
                     skill_params = data.get("params", {})
 

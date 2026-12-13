@@ -1,8 +1,7 @@
 """
 LLM Agent - A2A Lite Implementation
 
-LLM-powered agent with minimal boilerplate using A2A Lite's LLM decorators.
-Compare this ~60 line implementation with the ~350 line Google SDK version.
+The same provider decorator powers regular and streaming replies.
 
 Requires (only at call time, not import time):
     pip install a2a-lite[openai]     # if LLM_PROVIDER=openai (default)
@@ -19,8 +18,11 @@ from a2a_lite import Agent
 from a2a_lite.llm import openai_skill, anthropic_skill
 
 # Choose LLM provider
-PROVIDER = os.getenv("LLM_PROVIDER", "openai")
+PROVIDER = os.getenv("LLM_PROVIDER", "openai").lower()
+if PROVIDER not in ("openai", "anthropic"):
+    raise ValueError("Choose openai or anthropic for LLM_PROVIDER")
 MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini" if PROVIDER == "openai" else "claude-3-haiku-20240307")
+PROMPT = "You are a helpful AI assistant exposed via the A2A protocol."
 
 # Create the agent - no llm/memory/tool plumbing needed
 agent = Agent(
@@ -31,20 +33,11 @@ agent = Agent(
 
 # Pick the decorator for the configured provider.
 # The provider package (openai/anthropic) is imported lazily on first call.
-if PROVIDER == "openai":
-    llm = openai_skill(
-        model=MODEL,
-        system_prompt="You are a helpful AI assistant exposed via the A2A protocol.",
-    )
-else:
-    llm = anthropic_skill(
-        model=MODEL,
-        system_prompt="You are a helpful AI assistant exposed via the A2A protocol.",
-    )
+llm = openai_skill if PROVIDER == "openai" else anthropic_skill
 
 
 @agent.skill("chat")
-@llm
+@llm(model=MODEL, system_prompt=PROMPT)
 async def chat(message: str) -> str:
     """
     Chat with the AI assistant.
@@ -56,14 +49,10 @@ async def chat(message: str) -> str:
 
 
 @agent.skill("chat_stream", streaming=True)
-@openai_skill(
-    model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
-    system_prompt="You are a helpful AI assistant exposed via the A2A protocol.",
-    streaming=True,
-)
+@llm(model=MODEL, system_prompt=PROMPT, streaming=True)
 async def chat_stream(message: str) -> str:
     """
-    Streaming chat (OpenAI only): yields tokens as they arrive.
+    Stream tokens from the configured provider as they arrive.
 
     Just add streaming=True to both decorators - A2A Lite handles SSE.
     """
@@ -98,7 +87,7 @@ if __name__ == "__main__":
     print("-" * 70)
     print("Skills:")
     print("  - chat:        Single-shot LLM chat (configured provider)")
-    print("  - chat_stream: Token-by-token streaming chat (OpenAI)")
+    print("  - chat_stream: Token-by-token streaming chat")
     print("  - info:        Agent configuration")
     print("=" * 70)
 

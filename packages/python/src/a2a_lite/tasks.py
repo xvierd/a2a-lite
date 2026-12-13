@@ -148,6 +148,11 @@ class TaskContext:
     def state(self) -> TaskState:
         return self._task.status.state
 
+    @property
+    def _turn_ended(self) -> bool:
+        """A pause ends this execution just like a terminal status."""
+        return self.state not in (TaskState.SUBMITTED, TaskState.WORKING)
+
     async def update(
         self,
         state: str = "working",
@@ -165,6 +170,8 @@ class TaskContext:
         Example:
             await task.update("working", "Processing item 5/10", progress=0.5)
         """
+        if self._event_queue is not None and self._turn_ended:
+            raise RuntimeError(f"Task {self.task_id} already ended this turn with {self.state.value}")
         task_state = TaskState(state) if isinstance(state, str) else state
         self._task.update_status(task_state, message, progress)
 
@@ -200,9 +207,12 @@ class TaskContext:
                 from a2a.types import TaskState as A2ATaskState
 
                 updater = self._event_queue
+                # Keep progress envelopes for ongoing work. The final message
+                # of a turn is the actual prompt or result a client must display.
+                text = self._task.status.message if self._turn_ended else status_msg
                 await updater.update_status(
                     A2ATaskState.Value(f"TASK_STATE_{self._task.status.state.value.upper().replace('-', '_')}"),
-                    message=updater.new_agent_message([new_text_part(status_msg)]),
+                    message=updater.new_agent_message([new_text_part(text)]) if text is not None else None,
                 )
             else:
                 # Raw event queue (direct unit testing): single text message
@@ -228,8 +238,11 @@ class TaskStore:
         self._max_size = max_size
         self._ttl_seconds = ttl_seconds
 
-    def _evict(self) -> None:
-        """Remove expired tasks and enforce max_size (oldest first)."""
+    def _put(self, task: Task) -> None:
+        """Insert a local or protocol task under the same TTL and size limits."""
+        if task.id in self._tasks:
+            self._tasks[task.id] = task
+            return
         now = datetime.now(timezone.utc)
 
         # Remove tasks older than TTL
@@ -237,24 +250,24 @@ class TaskStore:
         for tid in expired:
             del self._tasks[tid]
 
-        # Evict oldest if still over max_size
-        if len(self._tasks) >= self._max_size:
+        # A late update to an evicted task must not displace a newer one.
+        self._tasks[task.id] = task
+        if len(self._tasks) > self._max_size:
             sorted_tasks = sorted(self._tasks.items(), key=lambda item: item[1].created_at)
-            excess = len(self._tasks) - self._max_size + 1
+            excess = len(self._tasks) - self._max_size
             for tid, _ in sorted_tasks[:excess]:
                 del self._tasks[tid]
 
     async def create(self, skill: str, params: dict[str, Any]) -> Task:
         """Create a new task."""
         async with self._lock:
-            self._evict()
             task = Task(
                 id=uuid4().hex,
                 skill=skill,
                 params=params,
                 status=TaskStatus(state=TaskState.SUBMITTED),
             )
-            self._tasks[task.id] = task
+            self._put(task)
             return task
 
     async def get(self, task_id: str) -> Task | None:
@@ -265,7 +278,7 @@ class TaskStore:
     async def update(self, task: Task) -> None:
         """Update task in store."""
         async with self._lock:
-            self._tasks[task.id] = task
+            self._put(task)
 
     async def list(
         self,

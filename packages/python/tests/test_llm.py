@@ -2,6 +2,8 @@
 Tests for the LLM skill decorators.
 """
 
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -74,6 +76,62 @@ class TestOpenAISkill:
 
 
 class TestAnthropicSkill:
+    @pytest.mark.parametrize("streaming", [False, True])
+    @pytest.mark.parametrize("supports_temperature", [False, True])
+    @pytest.mark.asyncio
+    async def test_temperature_matches_sdk_signature(self, streaming, supports_temperature):
+        calls = []
+
+        async def chunks():
+            yield "answer"
+
+        @asynccontextmanager
+        async def stream():
+            yield SimpleNamespace(text_stream=chunks())
+
+        async def create():
+            return SimpleNamespace(content=[SimpleNamespace(text="answer")])
+
+        def with_temperature(*, model, system, messages, max_tokens, temperature):
+            calls.append(temperature)
+            return stream() if streaming else create()
+
+        def without_temperature(*, model, system, messages, max_tokens):
+            calls.append(None)
+            return stream() if streaming else create()
+
+        method = with_temperature if supports_temperature else without_temperature
+        client = SimpleNamespace(messages=SimpleNamespace(stream=method, create=method))
+
+        @anthropic_skill(temperature=0.3, streaming=streaming)
+        async def analyze(text: str) -> str: ...
+
+        with patch.dict("sys.modules", {"anthropic": SimpleNamespace(AsyncAnthropic=lambda: client)}):
+            result = analyze(text="hello")
+            if streaming:
+                assert [chunk async for chunk in result] == ["answer"]
+            else:
+                assert await result == "answer"
+        assert calls == [0.3 if supports_temperature else None]
+
+    @pytest.mark.asyncio
+    async def test_provider_type_error_is_not_retried(self):
+        calls = []
+
+        async def create(**options):
+            calls.append(options)
+            raise TypeError("provider error")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=create))
+        provider = SimpleNamespace(AsyncAnthropic=lambda: client)
+
+        @anthropic_skill()
+        async def analyze(text: str) -> str: ...
+
+        with patch.dict("sys.modules", {"anthropic": provider}), pytest.raises(TypeError, match="provider error"):
+            await analyze(text="hello")
+        assert len(calls) == 1
+
     @pytest.mark.asyncio
     async def test_anthropic_import_error(self):
         @anthropic_skill(model="claude-opus-4-6")

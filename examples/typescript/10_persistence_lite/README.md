@@ -1,7 +1,7 @@
 # 10 — Persistence Lite: Pluggable TaskStore + PushNotifier
 
 Shows how to wire an explicit `protocolTaskStore` and a `pushNotifier` into
-an A2A Lite 1.3.0 agent. Both stores in this example are in memory and reset on
+an A2A Lite 1.4.0 agent. Both stores in this example are in memory and reset on
 restart. Its two ordinary skills return Messages, so they do not create queryable
 protocol Tasks. For real task IDs and PostgreSQL persistence, continue with the
 [progressive production example](../11_production_path/README.md).
@@ -33,18 +33,8 @@ dependency tree, avoiding incompatible duplicate SDK types from symlinked instal
 
 The `LogPushNotifier` will print every completion event to stdout.
 
-The library does not install process signal handlers. To invoke the registered
-shutdown hook, replace the example's final `agent.run(...)` with application-owned
-shutdown handling:
-
-```typescript
-const runtime = await agent.run({ port: 8790 });
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    void runtime.stop().catch(console.error);
-  });
-}
-```
+The example listens on `127.0.0.1:8790`. Set `PORT` to use another port. The example
+handles Ctrl+C and calls `runtime.stop()` to invoke the registered shutdown hook.
 
 ## Run with a real webhook
 

@@ -21,8 +21,10 @@ from .errors import (
     SkillNotFoundError,
 )
 from .middleware import MiddlewareChain, MiddlewareContext
+from .parts import Artifact, DataPart, FilePart, _emit_artifact, _result_parts
 from .runtime import OutputLimitError
-from .streaming import is_generator_function, stream_generator
+from .streaming import _start_task, is_generator_function, stream_generator
+from .tasks import Task, TaskContext, TaskState, TaskStatus
 from .utils import _is_or_subclass
 
 logger = logging.getLogger(__name__)
@@ -77,7 +79,7 @@ class LiteAgentExecutor(AgentExecutor):
 
     async def _execute(self, context, event_queue):
         """Execute a skill based on the incoming request."""
-        from a2a.helpers import new_text_message
+        from a2a.helpers import new_message, new_text_message
 
         try:
             if self.recovery:
@@ -132,6 +134,8 @@ class LiteAgentExecutor(AgentExecutor):
 
             # Parse skill call
             skill_name, params = self._parse_message(message)
+            if not message and parts:
+                params = {}
 
             # Build middleware context
             ctx = MiddlewareContext(
@@ -148,6 +152,8 @@ class LiteAgentExecutor(AgentExecutor):
 
             # Define final handler
             async def final_handler(ctx: MiddlewareContext) -> Any:
+                if ctx.skill is None and len(self.skills) == 1:
+                    ctx.skill = next(iter(self.skills))
                 return await self._execute_skill(
                     ctx.skill,
                     ctx.params,
@@ -158,15 +164,18 @@ class LiteAgentExecutor(AgentExecutor):
             # Execute through middleware chain
             result = await self.middleware.execute(ctx, final_handler)
 
-            # If result is not None and not already streamed, send it
-            if result is not None:
-                if isinstance(result, (dict, list)):
-                    response_text = json.dumps(result, indent=2, default=str)
-                else:
-                    response_text = str(result)
-                await event_queue.enqueue_event(new_text_message(response_text))
+            # A Task and its updates already carry the result on the wire.
+            if "task_updater" in ctx.metadata:
+                result = ctx.metadata.get("task_result")
+            else:
+                # An ordinary skill must produce a Message, even for a missing value.
+                response = new_text_message("null") if result is None else new_message(_result_parts(result))
+                if isinstance(result, Artifact) and result.metadata:
+                    response.metadata.update(result.metadata)
+                await event_queue.enqueue_event(response)
 
             # Call completion hooks
+            skill_name = ctx.skill
             for hook in self.on_complete:
                 try:
                     if asyncio.iscoroutinefunction(hook):
@@ -197,11 +206,13 @@ class LiteAgentExecutor(AgentExecutor):
 
         if skill_name is None:
             if not self.skills:
+                metadata["task_status"] = TaskState.FAILED.value
                 return {"error": "No skills registered"}
             # Only auto-select if there's exactly one skill
             if len(self.skills) == 1:
                 skill_name = list(self.skills.keys())[0]
             else:
+                metadata["task_status"] = TaskState.FAILED.value
                 err = SkillNotFoundError(
                     skill="(none)",
                     available_skills=available,
@@ -209,6 +220,7 @@ class LiteAgentExecutor(AgentExecutor):
                 return err.to_response()
 
         if skill_name not in self.skills:
+            metadata["task_status"] = TaskState.FAILED.value
             err = SkillNotFoundError(
                 skill=skill_name,
                 available_skills=available,
@@ -221,6 +233,9 @@ class LiteAgentExecutor(AgentExecutor):
         try:
             params = self._convert_params(skill_def, params, metadata)
         except Exception as conv_err:
+            metadata["task_status"] = TaskState.FAILED.value
+            if isinstance(conv_err, ParamValidationError):
+                return conv_err.to_response()
             # Check for Pydantic ValidationError
             if type(conv_err).__name__ == "ValidationError" and hasattr(conv_err, "errors"):
                 errors = []
@@ -248,25 +263,11 @@ class LiteAgentExecutor(AgentExecutor):
         if is_streaming_skill or skill_def.task_mode or skill_def.needs_task_context:
             request_context = metadata.get("request_context")
             if request_context is not None:
-                from a2a.helpers import new_task_from_user_message
-                from a2a.server.tasks import TaskUpdater
-
-                protocol_task = request_context.current_task or new_task_from_user_message(request_context.message)
-                protocol_task.id = request_context.task_id
-                protocol_task.context_id = request_context.context_id
-                if request_context.current_task is not None:
-                    from a2a.types import TaskState as A2ATaskState
-
-                    protocol_task.status.state = A2ATaskState.TASK_STATE_WORKING
-                await event_queue.enqueue_event(protocol_task)
-                updater = TaskUpdater(event_queue, protocol_task.id, protocol_task.context_id)
-                await updater.start_work()
+                updater = await _start_task(request_context, event_queue)
                 metadata["task_updater"] = updater
 
         # Inject special contexts if needed
         if skill_def.needs_task_context:
-            from .tasks import Task, TaskContext, TaskState, TaskStatus
-
             if updater is not None:
                 local_task = Task(
                     id=updater.task_id, skill=skill_name, params=dict(params), status=TaskStatus(TaskState.WORKING)
@@ -287,39 +288,27 @@ class LiteAgentExecutor(AgentExecutor):
             param_name = skill_def.auth_param or "auth"
             params[param_name] = metadata.get("auth_result")
 
-        if skill_def.needs_mcp and self.mcp_servers:
+        mcp_client = None
+        if skill_def.needs_mcp:
             from .mcp import MCPClient
 
             mcp_client = MCPClient(server_urls=self.mcp_servers)
             param_name = skill_def.mcp_param or "mcp"
             params[param_name] = mcp_client
 
+        result = None
         try:
             if is_streaming_skill:
                 gen = handler(**params)
-                await stream_generator(gen, event_queue, updater=updater)
-                return None
-            result = await self._call_handler(handler, **params)
-            if updater is None:
-                return result
-            from a2a.helpers import new_text_part
-
-            if task_ctx is None or task_ctx.state not in (
-                TaskState.COMPLETED,
-                TaskState.FAILED,
-                TaskState.CANCELED,
-                TaskState.INPUT_REQUIRED,
-                TaskState.AUTH_REQUIRED,
-            ):
-                text = json.dumps(result, default=str) if not isinstance(result, str) else result
-                await updater.add_artifact([new_text_part(text)], name="result")
-                await updater.complete()
-                if task_ctx is not None:
-                    task_ctx._task.result = result
-                    task_ctx._task.update_status(TaskState.COMPLETED)
-                    if self.task_store:
-                        await self.task_store.update(task_ctx._task)
-            return None
+                await stream_generator(gen, event_queue, updater=updater, task_context=task_ctx)
+            else:
+                result = await self._call_handler(handler, **params)
+                if updater is None:
+                    return result
+                if task_ctx is None or not task_ctx._turn_ended:
+                    await _emit_artifact(updater, result)
+                    await updater.complete()
+            state = TaskState.COMPLETED
         except OutputLimitError:
             raise
         except Exception as error:
@@ -327,26 +316,34 @@ class LiteAgentExecutor(AgentExecutor):
                 raise
             from a2a.helpers import new_text_part
 
-            if task_ctx is not None and task_ctx.state in (
-                TaskState.COMPLETED,
-                TaskState.FAILED,
-                TaskState.CANCELED,
-                TaskState.INPUT_REQUIRED,
-                TaskState.AUTH_REQUIRED,
-            ):
-                return None
-            detail = (
-                str(error)
-                if self.runtime_state is None or self.runtime_state.config.profile == "learning"
-                else "Skill execution failed"
-            )
-            await updater.failed(updater.new_agent_message([new_text_part(json.dumps({"error": detail}))]))
-            if task_ctx is not None:
-                task_ctx._task.error = str(error)
-                task_ctx._task.update_status(TaskState.FAILED)
-                if self.task_store:
-                    await self.task_store.update(task_ctx._task)
-            return None
+            if task_ctx is None or not task_ctx._turn_ended:
+                detail = (
+                    str(error)
+                    if self.runtime_state is None or self.runtime_state.config.profile == "learning"
+                    else "Skill execution failed"
+                )
+                await updater.failed(updater.new_agent_message([new_text_part(json.dumps({"error": detail}))]))
+                if task_ctx is not None:
+                    task_ctx._task.error = str(error)
+            state = TaskState.FAILED
+        finally:
+            if mcp_client is not None:
+                await mcp_client.close()
+
+        # Keep the optional local mirror and application hooks aligned with
+        # the status actually emitted, including explicit pauses and failures.
+        if task_ctx is not None:
+            if task_ctx._turn_ended:
+                state = task_ctx.state
+            else:
+                task_ctx._task.update_status(state)
+            if state == TaskState.COMPLETED:
+                task_ctx._task.result = result
+            if self.task_store:
+                await self.task_store.update(task_ctx._task)
+        metadata["task_status"] = state.value
+        metadata["task_result"] = result if state == TaskState.COMPLETED else None
+        return None
 
     def _convert_params(
         self,
@@ -364,8 +361,6 @@ class LiteAgentExecutor(AgentExecutor):
             logger.debug("Failed to get type hints for handler '%s': %s", getattr(handler, "__name__", "unknown"), e)
             hints = getattr(handler, "__annotations__", {})
 
-        from .parts import DataPart, FilePart
-
         converted = {}
         for param_name, value in params.items():
             if param_name == "return":
@@ -379,10 +374,9 @@ class LiteAgentExecutor(AgentExecutor):
             # Skip special context types
             from .auth import AuthResult as _AuthResult
             from .mcp import MCPClient as _MCPClient
-            from .tasks import TaskContext as _TaskContext
 
             if (
-                _is_or_subclass(param_type, _TaskContext)
+                _is_or_subclass(param_type, TaskContext)
                 or _is_or_subclass(param_type, _AuthResult)
                 or _is_or_subclass(param_type, _MCPClient)
             ):
@@ -442,6 +436,29 @@ class LiteAgentExecutor(AgentExecutor):
             # Default: keep as-is
             converted[param_name] = value
 
+        # Standalone A2A parts have no parameter name. Bind only one-to-one
+        # matches, rejecting conflicts with explicitly named params.
+        parts = metadata.get("parts", [])
+        for part_type, keys in ((FilePart, {"raw", "url"}), (DataPart, {"data"})):
+            matches = [part for part in parts if keys.intersection(part)]
+            if not matches:
+                continue
+            typed = [name for name, hint in hints.items() if name != "return" and _is_or_subclass(hint, part_type)]
+            if not typed:
+                continue
+            names = [name for name in typed if name not in params]
+            if len(names) != 1 or len(matches) != 1:
+                raise ParamValidationError(
+                    skill=skill_def.name,
+                    errors=[
+                        {
+                            "field": ", ".join(names or typed),
+                            "message": f"Ambiguous {part_type.__name__} binding. Supply each value once by name.",
+                            "type": "ambiguous_part",
+                        }
+                    ],
+                )
+            converted[names[0]] = part_type.from_a2a(matches[0])
         return converted
 
     def _parse_message(self, message: str) -> tuple[str | None, dict[str, Any]]:

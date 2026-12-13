@@ -13,6 +13,7 @@ from a2a.types.a2a_pb2 import (
     ROLE_USER,
     TASK_STATE_COMPLETED,
     TASK_STATE_FAILED,
+    TASK_STATE_INPUT_REQUIRED,
     TASK_STATE_SUBMITTED,
     TASK_STATE_WORKING,
     GetTaskRequest,
@@ -37,7 +38,31 @@ def texts(parts):
     return [part.text for part in parts if part.HasField("text")]
 
 
-async def check_stream(client, skill, terminal):
+async def check_parts(client):
+    file = Part(
+        raw=b"\x00\xffA", filename="proof.bin", media_type="application/octet-stream"
+    )
+    request = message("fileProbe")
+    request.message.parts.append(file)
+    (reply,) = [e async for e in client.send_message(request)]
+    assert reply.HasField("message")
+    assert list(reply.message.parts) == [file]
+
+    request = message("partsProbe")
+    request.message.parts.append(file)
+    request.message.parts.add(media_type="application/json").data.struct_value.update(
+        {"count": 3}
+    )
+    (reply,) = [e async for e in client.send_message(request)]
+    assert reply.task.status.state == TASK_STATE_COMPLETED
+    (proof,) = reply.task.artifacts
+    assert proof.name == "proof"
+    assert list(proof.parts) == [Part(text="received"), request.message.parts[-1], file]
+    stored = await client.get_task(GetTaskRequest(id=reply.task.id))
+    assert stored.artifacts == reply.task.artifacts
+
+
+async def check_stream(client, skill, terminal, expected=None):
     task_id = None
     chunks = []
     ended = False
@@ -64,8 +89,10 @@ async def check_stream(client, skill, terminal):
         )
         chunks.extend(texts(update.status.message.parts))
     assert ended, f"{skill}: stream closed before the expected terminal status"
-    if skill == "stream":
-        assert chunks == ["one", "two", "three"], chunks
+    if expected is not None:
+        assert chunks == expected, (skill, chunks)
+    read = await client.get_task(GetTaskRequest(id=task_id))
+    assert read.status.state == terminal, f"{skill}: stored state disagrees with stream"
 
 
 async def check(url, binding):
@@ -102,7 +129,7 @@ async def check(url, binding):
         result = texts(task.status.message.parts)
         for artifact in task.artifacts:
             result.extend(texts(artifact.parts))
-        assert task.id in result, "taskProbe did not receive the returned Task ID"
+        assert result == [task.id], "taskProbe must return its Task ID exactly once"
         read = await client.get_task(GetTaskRequest(id=task.id))
         assert read.id == task.id and read.status.state == TASK_STATE_COMPLETED
 
@@ -113,9 +140,18 @@ async def check(url, binding):
         else:
             raise AssertionError("GetTask accepted a missing task")
 
+        await check_parts(client)
         streaming = await discover(streaming=True)
-        await check_stream(streaming, "stream", TASK_STATE_COMPLETED)
+        await check_stream(
+            streaming, "stream", TASK_STATE_COMPLETED, ["one", "two", "three"]
+        )
         await check_stream(streaming, "fail", TASK_STATE_FAILED)
+        await check_stream(
+            streaming, "streamPause", TASK_STATE_INPUT_REQUIRED, ["step", "continue?"]
+        )
+        await check_stream(
+            streaming, "streamFail", TASK_STATE_FAILED, ["step", "stream error"]
+        )
     return {
         "sdk": "a2a-sdk",
         "sdkVersion": version("a2a-sdk"),
@@ -126,6 +162,9 @@ async def check(url, binding):
         "taskNotFound": True,
         "stream": True,
         "failure": True,
+        "parts": True,
+        "streamPause": True,
+        "streamFailure": True,
     }
 
 

@@ -21,6 +21,7 @@ Example (with files - opt-in):
 from __future__ import annotations
 
 import base64
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Union
@@ -73,7 +74,7 @@ class FilePart:
 
     async def read_bytes(self) -> bytes:
         """Read file content as bytes."""
-        if self.data:
+        if self.data is not None:
             return self.data
         if self.uri:
             import httpx
@@ -109,7 +110,7 @@ class FilePart:
         return cls(
             name=data.get("filename", "unknown"),
             mime_type=data.get("mediaType", "application/octet-stream"),
-            data=base64.b64decode(bytes_data) if bytes_data else None,
+            data=base64.b64decode(bytes_data) if bytes_data is not None else None,
             uri=data.get("url"),
         )
 
@@ -151,7 +152,7 @@ class DataPart:
 
     @classmethod
     def from_a2a(cls, data: dict) -> DataPart:
-        return cls(data=data.get("data", {}))
+        return cls(data=data.get("data", {}), mime_type=data.get("mediaType", "application/json"))
 
 
 @dataclass
@@ -200,6 +201,58 @@ class Artifact:
             "parts": [p.to_a2a() for p in self.parts],
             "metadata": self.metadata,
         }
+
+
+def _sdk_part(part: TextPart | FilePart | DataPart):
+    """Convert a Lite part without a JSON/base64 round trip."""
+    from a2a.helpers import new_data_part, new_raw_part, new_text_part, new_url_part
+
+    if isinstance(part, TextPart):
+        return new_text_part(part.text)
+    if isinstance(part, FilePart):
+        if part.uri is not None:
+            return new_url_part(part.uri, media_type=part.mime_type, filename=part.name)
+        return new_raw_part(part.data or b"", media_type=part.mime_type, filename=part.name)
+    if isinstance(part, DataPart):
+        return new_data_part(part.data, media_type=part.mime_type)
+    raise TypeError(f"Unsupported artifact part: {type(part).__name__}")
+
+
+def _result_parts(value: Any, *, task: bool = False) -> list:
+    """Preserve typed parts and the original text encoding of ordinary results."""
+    from a2a.helpers import new_text_part
+
+    if isinstance(value, Artifact):
+        return [_sdk_part(part) for part in value.parts]
+    if isinstance(value, (TextPart, FilePart, DataPart)):
+        return [_sdk_part(value)]
+    if isinstance(value, (dict, list)) or (task and not isinstance(value, str)):
+        return [new_text_part(json.dumps(value, indent=None if task else 2, default=str))]
+    return [new_text_part(str(value))]
+
+
+async def _emit_artifact(updater, value: Any) -> None:
+    """Emit a complete result, including the final-chunk marker used by ADK."""
+    parts = _result_parts(value, task=True)
+    if not isinstance(value, Artifact):
+        await updater.add_artifact(parts, name="result", last_chunk=True)
+        return
+
+    # TaskUpdater.add_artifact has no description parameter.
+    from a2a.helpers import new_artifact
+    from a2a.types import TaskArtifactUpdateEvent
+
+    artifact = new_artifact(parts, name=value.name or "result", description=value.description)
+    if value.metadata:
+        artifact.metadata.update(value.metadata)
+    await updater.event_queue.enqueue_event(
+        TaskArtifactUpdateEvent(
+            task_id=updater.task_id,
+            context_id=updater.context_id,
+            artifact=artifact,
+            last_chunk=True,
+        )
+    )
 
 
 # Helper to parse incoming parts

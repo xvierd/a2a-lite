@@ -2,18 +2,19 @@
 
 Quick reference for AI coding assistants implementing A2A agents.
 
-## Protocol Notes (A2A v1.0 — SDK baseline checked 2026-11-20)
+## Protocol Notes (A2A v1.0 — SDK baseline checked 2026-12-13)
 
 - Both packages serve **A2A protocol v1.0**. There is **no v0.3 compatibility** — lite clients detect 0.3 agent cards and fail with a clear error.
 - The latest stable specification is **1.0.1**. Patch versions are documentation/specification revisions; keep **`1.0`** in agent cards and `A2A-Version`, independently of SDK or a2a-lite package versions.
 - Agent card is served at `GET /.well-known/agent-card.json` (the old `/.well-known/agent.json` is gone). Card shape: `supportedInterfaces` list, **no root-level `url`/`protocolVersion`**.
 - Wire: JSON-RPC methods `SendMessage`, `SendStreamingMessage`, `GetTask`, `CancelTask`, `CreateTaskPushNotificationConfig`, etc., with header `A2A-Version: 1.0`. Parts have **no `kind`/`type` discriminator** — a text part is `{"text": "..."}`. Roles/states are enum-style: `ROLE_USER`, `TASK_STATE_WORKING`, ...
-- Python mounts the `a2a-sdk` 1.3.1 route factories (`create_agent_card_routes`, `create_jsonrpc_routes` and `create_rest_routes`). TypeScript uses Express handlers from `@a2a-js/sdk` 1.3.0 (`jsonRpcHandler`, `restHandler` and `agentCardHandler`) and requires Node 20 or newer.
+- Python mounts the `a2a-sdk` 1.4.1 route factories (`create_agent_card_routes`, `create_jsonrpc_routes` and `create_rest_routes`). TypeScript uses Express handlers from `@a2a-js/sdk` 1.3.0 (`jsonRpcHandler`, `restHandler` and `agentCardHandler`) and requires Node 20 or newer.
 - Dynamic push requires authentication and public HTTPS callbacks.
 
 ## Runtime and task contracts
 
-- Version 1.3.0 supports paginated tasks, structured events and task resubscription.
+- Version 1.4.0 preserves the latest task prompt and history when resuming a streamed task. Return typed parts for native content. In TypeScript, bind inputs with `{ parts: { file: 'doc', data: 'meta' } }`. Python uses `FilePart` and `DataPart` annotations.
+- The router root takes qualified IDs such as `weather/forecast` for sends. Discover a child card to use the full task API. Install the optional MCP SDK for tool calls.
 - Ordinary Message responses do not create a queryable Task. Request task mode with `task=True` in Python or `{ task: true }` in TypeScript. The injected context uses the protocol Task ID; Python `TaskContext` no longer requires an application-local `task_store`.
 - Use `learning` for infrastructure-free examples, `authenticated` for verified identities and `durable` with the supported database adapter and external encryption keys. A durable profile validates prerequisites and does not silently fall back to memory.
 - Use the managed `start` API and close its returned runtime in `finally`. The host application owns process signals. Cancellation is cooperative; uncooperative work needs process isolation for hard termination.

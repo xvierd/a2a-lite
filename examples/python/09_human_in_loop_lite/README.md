@@ -1,8 +1,8 @@
 # Human-in-the-Loop - A2A Lite (Python)
 
-> **Agents that pause for human confirmation before sensitive operations.**
+> **Ask for confirmation with two simple calls.**
 
-This example demonstrates the two-phase confirmation pattern over the A2A protocol: a skill first returns a `confirmation_required` summary, and only executes when called again with `confirmed=true` - essential for sensitive operations.
+For a simulated purchase, transfer or deletion, the first request returns a `confirmation_required` summary. Repeat the request with the JSON boolean `"confirmed": true` to confirm. Strings such as `"false"` never count as approval. The document example offers three choices instead.
 
 The [browser demo](../../../packages/python/examples/live_demos/README.md#human-approval) shows a document review that waits for a human decision and resumes with the same A2A task ID.
 
@@ -107,7 +107,7 @@ curl -X POST http://localhost:8793/ \
 ```python
 @agent.skill("purchase")
 async def purchase(item: str, price: float, confirmed: bool = False) -> dict:
-    if not confirmed:
+    if confirmed is not True:
         # Phase 1: present the details for human review
         return {
             "status": "confirmation_required",
@@ -120,7 +120,7 @@ async def purchase(item: str, price: float, confirmed: bool = False) -> dict:
 
 ### 2. Why Not Mid-Execution Questions?
 
-This example uses a stateless two-phase pattern over plain `SendMessage`: each decision is a new call carrying confirmation as a parameter. The client (or an orchestrating agent) owns the review step.
+Each decision is a new `SendMessage` call. The client owns the review step. This stateless demo makes no purchases or transfers and deletes no data.
 
 For a persistent protocol Task, inject `TaskContext`, call `await task.update("input-required", "Please confirm")` and return. The authorized caller can continue the same `taskId` with a new message; the handler starts again with that input. See [paused-task continuation](../../../packages/python/docs/production.md#recovery-is-explicit). Neither pattern keeps a Python coroutine suspended across a restart. A production approval flow must also bind the decision to the authorized user and the original action details.
 

@@ -1,5 +1,28 @@
 # Migrating A2A Lite (A2A Protocol v1.0)
 
+## 1.3.x → 1.4.0
+
+The wire version stays at `1.0`. The Python lock uses [a2a-sdk 1.4.1](https://github.com/a2aproject/a2a-python/releases/tag/v1.4.1) and CI retains 1.2.2 and 1.3.1. TypeScript uses [@a2a-js/sdk 1.3.0](https://github.com/a2aproject/a2a-js/releases/tag/v1.3.0). The [upstream build check](tests/upstream-js/README.md) exercises the development SDK separately.
+
+### Before starting a durable Python service
+
+Back up each SQLite or PostgreSQL database and run `await storage.migrate()` once using the new `PersistenceConfig`. This updates the triggers that protect task writes, even on an existing version-1 schema. On continuation the SDK records the new user message while the previous paused status is still visible. The updated triggers let the same worker continue to `WORKING` and reject stale workers. Retain the existing encryption key and principal mapping. See the [deployment steps](packages/python/docs/production.md#sql-state-events-and-migrations).
+
+### Update consumers and handlers
+
+| Area | Change for callers |
+| --- | --- |
+| Ordinary messages | When a skill returns Python `None` or JavaScript `null` or `undefined`, the response now contains the JSON text `null`. |
+| TypeScript handlers | `{ taskContext: true }` infers the type of `task`. Use `{ taskContext: 'job' }` for a different name. |
+| Paused or failed generators | Read the final state and prompt from `status`. Resume input and authentication requests with the original task ID and owner. A pause ends the turn. Return from the handler after requesting input. |
+| Result delivery | Read the result artifact once. Python marks complete artifacts with `lastChunk`. TypeScript no longer echoes the artifact as a second final status message. Test the session after reloading when using ADK. |
+| Multipart input | Annotate Python arguments with `FilePart` or `DataPart`. Use `{ parts: { file: 'doc', data: 'meta' } }` in TypeScript. Send one matching native part or one named A2A part per argument. Ambiguous sources fail validation. |
+| Multipart output | Read the ordered parts on the Message or Task artifact. Use task mode when you need an artifact name and description. Ordinary return values keep their existing text encoding. |
+| Router | Send qualified skill IDs such as `weather/forecast` to the root. Discover `/weather/.well-known/agent-card.json` to use `forecast`, free text and all task operations. Mount a distinct agent per literal, non-overlapping prefix. |
+| MCP | Install `a2a-lite[mcp]` in Python or `@modelcontextprotocol/sdk@^1.24.0` in Node. Register each endpoint by URL. Use a Python `MCPClient` annotation or the TypeScript option `{ mcp: true }`. Calls now reach the configured tool server. |
+
+For CommonJS consumers, use Node 20.19.6 or a current Node 22 or 24 release. Node 20.11.1 failed loading the upstream SDK's ESM dependency through `require()` in local testing.
+
 ## 1.2.x → 1.3.0
 
 Agent cards and the protocol header continue to use `1.0`. Python is tested with the minimum SDK 1.2.2 and the 1.3.1 baseline. TypeScript uses SDK 1.3.0.
