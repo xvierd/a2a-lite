@@ -13,11 +13,11 @@ npm ci --prefix packages/typescript
 
 Use Node 20 or newer. Set `A2ALITE_TEST_PYTHON` to the Lite interpreter if it differs from `packages/python/.venv/bin/python`.
 
-The Python factory and reference server use SDK 1.3.1. The runner uses `tests/interop/.venv/bin/python` when present, falling back to the Lite interpreter. Set `A2ALITE_OFFICIAL_PYTHON` to override that choice.
+The Python factory and reference server use SDK 1.4.1. The runner uses `tests/interop/.venv/bin/python` when present, falling back to the Lite interpreter. Set `A2ALITE_OFFICIAL_PYTHON` to override that choice.
 
 ```sh
 uv venv --python 3.13 tests/interop/.venv
-uv pip install --python tests/interop/.venv/bin/python 'a2a-sdk[http-server]==1.3.1' 'uvicorn==0.54.0'
+uv pip install --python tests/interop/.venv/bin/python 'a2a-sdk[http-server]==1.4.1' 'uvicorn==0.54.0'
 ```
 
 ## Protocol matrix
@@ -32,7 +32,7 @@ python3 tests/interop/run.py --output /tmp/a2alite-interop.json
 | --- | ---: | --- |
 | Lite client → Lite server | 4 | Each language calls both servers via JSON-RPC. The greeting, Task ID returned from inside the skill, remote GetTask and three ordered chunks must match. |
 | Shared wire checks → Lite server | 2 | Published bindings and versions, skill tags, anonymous rejection, credential rotation, owner isolation, callback configuration IDs, SSE Task snapshot and request IDs, and failure of a real skill. |
-| Official Python and JS clients → Lite server | 8 | Each public ClientFactory discovers the card from the base URL with a single enabled transport. The SDK must return the greeting, create and retrieve the same Task, and raise `TaskNotFoundError` for a missing ID. Two streams must end in `COMPLETED` after three ordered chunks and `FAILED` after a real skill failure. |
+| Official Python and JS clients → Lite server | 8 | Each public ClientFactory discovers the card from the base URL with a single enabled transport. The SDK must return the greeting, create and retrieve the same Task, and raise `TaskNotFoundError` for a missing ID. An immediate file reply and a stored three-part artifact preserve bytes, filename, media type, JSON and order. Each scalar task result appears once. Stream checks exercise success, exception, explicit failure and a preserved input prompt. The saved task status must match the stream. |
 
 Each official client tests JSON-RPC and HTTP+JSON against the Python and TypeScript servers. The runner checks the bindings on each live card against the four server and binding combinations. A missing binding or newly advertised binding without a corresponding probe fails the PR gate.
 

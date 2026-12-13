@@ -2,4 +2,4 @@
 a2a-lite>=1.0.0
 
 # In development, install the local package instead:
-#   pip install -e ../../packages/python
+#   pip install -e ../../../packages/python

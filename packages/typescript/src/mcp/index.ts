@@ -1,33 +1,19 @@
 /**
- * MCP (Model Context Protocol) tool integration for A2A Lite.
- *
- * Wraps the MCP SDK to let skills call MCP tools.
- *
- * Example:
- *   const agent = new Agent({ name: "Bot", mcpServers: ["http://localhost:5001"] });
- *
- *   agent.skill("research", async ({ query, mcp }: { query: string; mcp: MCPClient }) => {
- *     const result = await mcp.callTool("web_search", { query });
- *     return result;
- *   });
- *
- * Note: This is a stub implementation. Full MCP integration requires the MCP SDK.
- * Install with: npm install @modelcontextprotocol/sdk
+ * MCP tool integration for A2A Lite. The optional SDK is loaded on first use.
  */
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 
-/**
- * Base exception for MCP-related errors.
- */
 export class MCPError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'MCPError';
   }
 }
 
-/**
- * Raised when a tool is not found on any MCP server.
- */
+class MCPDependencyError extends MCPError {}
+
+/** Raised when a tool is not found on any MCP server. */
 export class ToolNotFoundError extends MCPError {
   constructor(toolName: string) {
     super(`Tool '${toolName}' not found on any MCP server`);
@@ -35,9 +21,6 @@ export class ToolNotFoundError extends MCPError {
   }
 }
 
-/**
- * Result from calling an MCP tool.
- */
 export interface MCPToolResult {
   content: Array<
     | { type: 'text'; text: string }
@@ -45,11 +28,9 @@ export interface MCPToolResult {
     | { type: 'resource'; resource: unknown }
   >;
   isError?: boolean;
+  structuredContent?: Record<string, unknown>;
 }
 
-/**
- * Tool descriptor from MCP server.
- */
 export interface MCPToolDescriptor {
   name: string;
   description?: string;
@@ -57,283 +38,206 @@ export interface MCPToolDescriptor {
   serverUrl?: string;
 }
 
+async function loadSdk() {
+  try {
+    const [{ Client }, { StreamableHTTPClientTransport, StreamableHTTPError }, { SSEClientTransport }] =
+      await Promise.all([
+        import('@modelcontextprotocol/sdk/client/index.js'),
+        import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
+        import('@modelcontextprotocol/sdk/client/sse.js'),
+      ]);
+    return { Client, StreamableHTTPClientTransport, StreamableHTTPError, SSEClientTransport };
+  } catch (cause) {
+    throw new MCPDependencyError(
+      'MCP requires the optional @modelcontextprotocol/sdk package. Install it with npm install @modelcontextprotocol/sdk@^1.24.0',
+      { cause },
+    );
+  }
+}
+
+// The SDK request timeout starts after the SSE transport has opened. Bound
+// transport startup and session termination too, including during shutdown.
+async function withDeadline<T>(operation: Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: (() => void) | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new MCPError('MCP transport timed out')), timeoutMs);
+    cancel = () => reject(signal?.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    return await Promise.race([operation, deadline]);
+  } finally {
+    clearTimeout(timer);
+    if (cancel) signal?.removeEventListener('abort', cancel);
+  }
+}
+
+async function closeSession(client: Client): Promise<void> {
+  const transport = client.transport;
+  try {
+    // Streamable HTTP sessions require an explicit DELETE before disconnecting.
+    if (transport?.sessionId && 'terminateSession' in transport && typeof transport.terminateSession === 'function') {
+      await withDeadline(transport.terminateSession(), 3000);
+    }
+  } finally {
+    await client.close();
+  }
+}
+
 /**
- * Client for interacting with MCP servers.
- *
- * Provides a simplified interface to call tools, list tools, and
- * read resources from one or more MCP servers.
- *
- * Example:
- *   const mcp = new MCPClient(["http://localhost:5001"]);
- *   const result = await mcp.callTool("web_search", { query: "A2A protocol" });
- *   const tools = await mcp.listTools();
+ * Lazily share one MCP session per URL across concurrent skill calls.
+ * Streamable HTTP is preferred, with legacy HTTP+SSE compatibility.
  */
 export class MCPClient {
-  private _serverUrls: string[];
-  private _sessions: Map<string, unknown> = new Map();
+  private readonly _serverUrls: string[];
+  private readonly _sessions = new Map<string, Client>();
+  private readonly connecting = new Map<string, Promise<Client>>();
+  private readonly shutdown = new AbortController();
+  private closing?: Promise<void>;
 
-  /**
-   * Create a new MCP client.
-   *
-   * @param serverUrls - List of MCP server URLs to connect to
-   */
-  constructor(serverUrls?: string[]) {
-    // Deduplicate URLs while preserving order
-    this._serverUrls = [...new Set(serverUrls ?? [])];
+  constructor(serverUrls: string[] | { serverUrls?: string[] } = []) {
+    this._serverUrls = [...new Set(Array.isArray(serverUrls) ? serverUrls : serverUrls.serverUrls)];
   }
 
-  /**
-   * Get the list of configured server URLs.
-   */
   get serverUrls(): string[] {
     return [...this._serverUrls];
   }
 
-  /**
-   * Get the internal sessions map (for testing).
-   * @internal
-   */
+  /** @internal Exposed for tests. */
   get sessions(): Map<string, unknown> {
     return this._sessions;
   }
 
-  /**
-   * Add an MCP server URL.
-   *
-   * @param url - The MCP server URL
-   */
   addServer(url: string): void {
-    if (!this._serverUrls.includes(url)) {
-      this._serverUrls.push(url);
-    }
+    if (!this._serverUrls.includes(url)) this._serverUrls.push(url);
   }
 
-  /**
-   * Get or create an MCP client session for a server URL.
-   *
-   * @param url - The MCP server URL
-   * @returns An MCP ClientSession instance
-   * @throws MCPError if the MCP SDK is not installed or connection fails
-   */
-  private async _getSession(url: string): Promise<unknown> {
-    if (this._sessions.has(url)) {
-      return this._sessions.get(url);
-    }
+  private async getSession(url: string): Promise<Client> {
+    this.shutdown.signal.throwIfAborted();
+    const existing = this._sessions.get(url) ?? this.connecting.get(url);
+    if (existing) return existing;
 
-    // This is a stub implementation
-    // In a real implementation, this would:
-    // 1. Import the MCP SDK
-    // 2. Create a ClientSession
-    // 3. Initialize the session
-    // 4. Store it for reuse
-
-    throw new MCPError(
-      'MCP integration requires the @modelcontextprotocol/sdk package. ' +
-        'Install it with: npm install @modelcontextprotocol/sdk',
-    );
+    const pending = this.connect(url).finally(() => this.connecting.delete(url));
+    this.connecting.set(url, pending);
+    return pending;
   }
 
-  /**
-   * Call an MCP tool by name.
-   *
-   * If `serverUrl` is provided, calls that specific server.
-   * Otherwise searches all registered servers for the tool.
-   *
-   * @param toolName - The name of the MCP tool to call
-   * @param args - Arguments to pass to the tool
-   * @param serverUrl - Optional specific server URL to use
-   * @returns The tool's result content
-   * @throws ToolNotFoundError if the tool is not found on any server
-   * @throws MCPError if the MCP SDK is not installed
-   */
-  async callTool(toolName: string, args?: Record<string, unknown>, serverUrl?: string): Promise<unknown> {
-    const urls = serverUrl ? [serverUrl] : this._serverUrls;
-
-    if (urls.length === 0) {
-      throw new MCPError('No MCP server URLs configured');
-    }
-
-    let _lastError: Error | null = null;
-
-    for (const url of urls) {
+  private async connect(url: string): Promise<Client> {
+    const endpoint = new URL(url);
+    const { Client, StreamableHTTPClientTransport, StreamableHTTPError, SSEClientTransport } = await loadSdk();
+    const { signal } = this.shutdown;
+    const open = async (transport: Transport) => {
+      signal.throwIfAborted();
+      const client = new Client({ name: 'a2a-lite-mcp-client', version: '1.0.0' });
+      client.onclose = () => {
+        if (this._sessions.get(url) === client) this._sessions.delete(url);
+      };
       try {
-        const _session = await this._getSession(url);
-        void _session; // Reserved for real MCP session call
-        // In a real implementation:
-        // const result = await _session.callTool(toolName, { arguments: args ?? {} });
-        // return this._extractContent(result);
-
-        // Stub: simulate a successful call
-        return { result: 'stub', tool: toolName, args };
+        await withDeadline(client.connect(transport), 15000, signal);
+        signal.throwIfAborted();
+        this._sessions.set(url, client);
+        return client;
       } catch (error) {
-        if (error instanceof MCPError) {
-          throw error; // Re-throw SDK not installed error
-        }
-
-        if (this._isToolNotFoundError(error as Error)) {
-          _lastError = error as Error;
-          continue; // Try next server
-        }
-
-        // Other errors - re-raise
+        await closeSession(client).catch(() => {});
         throw error;
       }
-    }
+    };
 
-    // Tool not found on any server
+    try {
+      return await open(new StreamableHTTPClientTransport(endpoint));
+    } catch (error) {
+      // Only switch transports during a rejected initialization.
+      if (!(error instanceof StreamableHTTPError) || (error.code !== 404 && error.code !== 405)) throw error;
+      return open(new SSEClientTransport(endpoint));
+    }
+  }
+
+  /** Search servers in registration order, or call only the specified server. */
+  async callTool(toolName: string, args: Record<string, unknown> = {}, serverUrl?: string): Promise<unknown> {
+    const urls = serverUrl ? [serverUrl] : this._serverUrls;
+    if (urls.length === 0) throw new MCPError('No MCP server URLs configured');
+
+    for (const url of urls) {
+      const session = await this.getSession(url);
+      try {
+        const result = await session.callTool({ name: toolName, arguments: args });
+        const content = Array.isArray(result.content) ? result.content : [];
+        if (result.isError) {
+          const message = content.find((item) => item.type === 'text')?.text;
+          throw new MCPError(message ?? `MCP tool '${toolName}' failed`);
+        }
+        if (!content.length) return result.structuredContent ?? result.toolResult ?? result;
+        const values = content.map((item) => (item.type === 'text' ? item.text : item));
+        return values.length === 1 ? values[0] : values;
+      } catch (error) {
+        if (!(error instanceof Error) || !this._isToolNotFoundError(error, toolName)) throw error;
+      }
+    }
     throw new ToolNotFoundError(toolName);
   }
 
-  /**
-   * Check if an exception indicates a tool was not found.
-   *
-   * This method attempts to detect tool-not-found errors without relying
-   * solely on fragile string matching. It tries:
-   * 1. Check for specific MCP SDK exception types
-   * 2. Check for common error code patterns
-   * 3. Fallback to checking error message content
-   *
-   * @param error - The exception to check
-   * @returns True if the error indicates the tool was not found
-   */
-  private _isToolNotFoundError(error: Error): boolean {
-    // Try to detect specific MCP SDK exception types
-    const errorType = error.constructor.name.toLowerCase();
-    if (errorType.includes('tool') && (errorType.includes('notfound') || errorType.includes('missing'))) {
+  private _isToolNotFoundError(error: Error, toolName?: string): boolean {
+    if (
+      'code' in error &&
+      (error.code === 'TOOL_NOT_FOUND' || error.code === 'METHOD_NOT_FOUND' || error.code === -32601)
+    ) {
       return true;
     }
-
-    // Check for common error attributes (some SDKs use error codes)
-    const errorWithCode = error as Error & { code?: string | number };
-    if (errorWithCode.code !== undefined) {
-      const code = errorWithCode.code;
-      if (code === 'TOOL_NOT_FOUND' || code === 'METHOD_NOT_FOUND' || code === -32601) {
-        return true;
-      }
-    }
-
-    // Check error message as last resort (more specific patterns first)
-    const errorStr = error.message.toLowerCase();
-    const specificPatterns = [
-      'unknown tool',
-      'tool not found',
-      "tool '",
-      'tool "',
-      'no tool named',
-      'tool does not exist',
-    ];
-
-    for (const pattern of specificPatterns) {
-      if (errorStr.includes(pattern)) {
-        return true;
-      }
-    }
-
-    // Generic "not found" only if tool is mentioned
-    if (errorStr.includes('not found') && errorStr.includes('tool')) {
-      return true;
-    }
-
-    return false;
+    // The SDK can also encode "Tool <name> not found" in an isError result.
+    // Match the whole message so unrelated execution failures are never retried.
+    const message = error.message.replace(/^(?:MCP error -?\d+:\s*)+/i, '');
+    const match =
+      message.match(/^(?:unknown tool|tool not found|no tool named)(?:[:\s]+['"]?([^'"\s]+)['"]?)?$/i) ??
+      message.match(/^tool(?: ['"]?([^'"\s]+)['"]?)? (?:not found|does not exist)$/i);
+    return !!match && (!toolName || !match[1] || match[1] === toolName);
   }
 
-  /**
-   * List available tools from MCP servers.
-   *
-   * @param serverUrl - If provided, list tools from this server only
-   * @returns List of tool descriptors with name, description, and input schema
-   */
+  /** Discover every page of tools, skipping unavailable servers. */
   async listTools(serverUrl?: string): Promise<MCPToolDescriptor[]> {
-    const urls = serverUrl ? [serverUrl] : this._serverUrls;
     const allTools: MCPToolDescriptor[] = [];
-
-    for (const url of urls) {
+    for (const url of serverUrl ? [serverUrl] : this._serverUrls) {
       try {
-        const _session = await this._getSession(url);
-        void _session; // Reserved for real MCP session call
-        // In a real implementation:
-        // const response = await _session.listTools();
-        // for (const tool of response.tools) {
-        //   allTools.push({ name: tool.name, description: tool.description ?? '',
-        //     inputSchema: tool.inputSchema ?? {}, serverUrl: url });
-        // }
-
-        // Stub: return empty
-      } catch {
-        // Silently skip servers that fail
+        const session = await this.getSession(url);
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        do {
+          const page = await session.listTools(cursor ? { cursor } : undefined);
+          for (const { name, description, inputSchema } of page.tools) {
+            allTools.push({ name, description, inputSchema, serverUrl: url });
+          }
+          cursor = page.nextCursor;
+          if (!cursor || seen.has(cursor)) break;
+          seen.add(cursor);
+        } while (cursor);
+      } catch (error) {
+        this.shutdown.signal.throwIfAborted();
+        if (error instanceof MCPDependencyError) throw error;
       }
     }
-
     return allTools;
   }
 
-  /**
-   * Read a resource from an MCP server.
-   *
-   * @param uri - The resource URI to read
-   * @param serverUrl - If provided, read from this server only
-   * @returns The resource content
-   * @throws MCPError if no servers are configured
-   */
+  /** Read from the first configured server unless a specific server is supplied. */
   async readResource(uri: string, serverUrl?: string): Promise<unknown> {
-    const url = serverUrl ?? (this._serverUrls[0] || null);
-
-    if (url === null) {
-      throw new MCPError('No MCP server URLs configured');
-    }
-
-    const _session = await this._getSession(url);
-    void _session; // Reserved for real MCP session call
-    // In a real implementation:
-    // return await _session.readResource(uri);
-
-    // Stub
-    return { uri, content: 'stub' };
+    const url = serverUrl ?? this._serverUrls[0];
+    if (!url) throw new MCPError('No MCP server URLs configured');
+    const session = await this.getSession(url);
+    return session.readResource({ uri });
   }
 
-  /**
-   * Close all MCP sessions.
-   */
-  async close(): Promise<void> {
-    // Close all sessions
-    for (const [_url, _session] of this._sessions.entries()) {
-      try {
-        // In a real implementation:
-        // await session.close();
-      } catch {
-        // Ignore errors during cleanup
-      }
+  /** Cancel pending connections and close all sessions, even if one fails. */
+  close(): Promise<void> {
+    if (!this.closing) {
+      this.shutdown.abort(new MCPError('MCP client closed'));
+      this.closing = Promise.allSettled([
+        ...this.connecting.values(),
+        ...Array.from(this._sessions.values(), closeSession),
+      ]).then(() => this._sessions.clear());
     }
-    this._sessions.clear();
+    return this.closing;
   }
 
-  /**
-   * Extract content from an MCP tool result.
-   *
-   * @param result - The raw MCP CallToolResult
-   * @returns The extracted content as a string or array
-   */
-  private _extractContent(result: MCPToolResult): unknown {
-    if (!result.content || result.content.length === 0) {
-      return result;
-    }
-
-    const contents = result.content;
-
-    if (contents.length === 1) {
-      const item = contents[0];
-      if (item.type === 'text') {
-        return item.text;
-      }
-      return item;
-    }
-
-    return contents.map((c) => (c.type === 'text' ? c.text : c));
-  }
-
-  /**
-   * Get string representation.
-   */
   toString(): string {
     return `MCPClient(servers=${JSON.stringify(this._serverUrls)})`;
   }

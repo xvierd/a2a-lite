@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 const require = createRequire(new URL('../../packages/typescript/package.json', import.meta.url));
 const { ClientFactory, JsonRpcTransportFactory, RestTransportFactory } = require('@a2a-js/sdk/client');
 const { TaskNotFoundError } = require('@a2a-js/sdk/errors');
-const { Role, SendMessageRequest, TaskState } = require('@a2a-js/sdk');
+const { Part, Role, SendMessageRequest, TaskState } = require('@a2a-js/sdk');
 const { version } = require(resolve(dirname(require.resolve('@a2a-js/sdk')), '../package.json'));
 const {
   values: { url, binding },
@@ -41,14 +41,30 @@ const task = await client.sendMessage(message('taskProbe'), options);
 assert.ok(task.id, 'taskProbe did not return a Task');
 assert.equal(task.status?.state, TaskState.TASK_STATE_COMPLETED);
 const result = [...texts(task.status.message?.parts), ...task.artifacts.flatMap((artifact) => texts(artifact.parts))];
-assert.ok(result.includes(task.id), 'taskProbe did not receive the returned Task ID');
+assert.deepEqual(result, [task.id], 'taskProbe must return its Task ID exactly once');
 const read = await client.getTask({ id: task.id }, options);
 assert.equal(read.id, task.id);
 assert.equal(read.status?.state, TaskState.TASK_STATE_COMPLETED);
 
 await assert.rejects(client.getTask({ id: randomUUID() }, options), TaskNotFoundError);
 
-async function checkStream(skill, terminal) {
+const file = Part.fromJSON({ raw: 'AP9B', filename: 'proof.bin', mediaType: 'application/octet-stream' });
+const fileRequest = message('fileProbe');
+fileRequest.message.parts.push(file);
+const fileReply = await client.sendMessage(fileRequest, options);
+assert.deepEqual(fileReply.parts, [file]);
+
+const data = Part.fromJSON({ data: { count: 3 }, mediaType: 'application/json' });
+const partsRequest = message('partsProbe');
+partsRequest.message.parts.push(file, data);
+const proof = await client.sendMessage(partsRequest, options);
+assert.equal(proof.status?.state, TaskState.TASK_STATE_COMPLETED);
+assert.equal(proof.artifacts.length, 1);
+assert.equal(proof.artifacts[0].name, 'proof');
+assert.deepEqual(proof.artifacts[0].parts, [Part.fromJSON({ text: 'received' }), data, file]);
+assert.deepEqual((await client.getTask({ id: proof.id }, options)).artifacts, proof.artifacts);
+
+async function checkStream(skill, terminal, expected) {
   let taskId;
   let ended = false;
   const chunks = [];
@@ -75,11 +91,14 @@ async function checkStream(skill, terminal) {
     chunks.push(...texts(message?.parts));
   }
   assert.ok(ended, `${skill}: stream closed before the expected terminal status`);
-  if (skill === 'stream') assert.deepEqual(chunks, ['one', 'two', 'three']);
+  if (expected) assert.deepEqual(chunks, expected);
+  assert.equal((await client.getTask({ id: taskId }, options)).status?.state, terminal);
 }
 
-await checkStream('stream', TaskState.TASK_STATE_COMPLETED);
+await checkStream('stream', TaskState.TASK_STATE_COMPLETED, ['one', 'two', 'three']);
 await checkStream('fail', TaskState.TASK_STATE_FAILED);
+await checkStream('streamPause', TaskState.TASK_STATE_INPUT_REQUIRED, ['step', 'continue?']);
+await checkStream('streamFail', TaskState.TASK_STATE_FAILED, ['step', 'stream error']);
 console.log(
   'A2A_LITE_OFFICIAL ' +
     JSON.stringify({
@@ -92,5 +111,8 @@ console.log(
       taskNotFound: true,
       stream: true,
       failure: true,
+      parts: true,
+      streamPause: true,
+      streamFailure: true,
     }),
 );

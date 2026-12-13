@@ -381,6 +381,25 @@ async def test_push_sender_deadline_bounds_slow_headers(public_dns, monkeypatch)
     assert canceled.is_set()
 
 
+async def test_callback_cancellation_at_dns_completion_stops_delivery(monkeypatch):
+    from a2a_lite import push_notifications
+
+    async def finish_lookup(url):
+        delivery.cancel()
+        return ["93.184.216.34"]
+
+    async def respond(request):
+        await asyncio.sleep(0)
+        pytest.fail("Canceled delivery continued after DNS resolution")
+
+    monkeypatch.setattr(push_notifications, "_public_callback_addresses", finish_lookup)
+    async with create_push_http_client() as client:
+        client._transport._transport = httpx.MockTransport(respond)
+        delivery = asyncio.create_task(client.post("https://callback.example/hook"))
+        with pytest.raises(asyncio.CancelledError):
+            await delivery
+
+
 async def test_push_sender_closes_response_without_reading_body(public_dns):
     class UnboundedBody(httpx.AsyncByteStream):
         closed = False

@@ -143,6 +143,13 @@ def test_divide_by_zero(server):
     assert "Division by zero" in message_text
 
 
+@pytest.mark.parametrize("value", ["2", True])
+def test_add_rejects_non_numbers(server, value):
+    task = _get_task(send_task("add", {"a": value, "b": value}))
+    assert task["status"]["state"] == "TASK_STATE_FAILED"
+    assert "Expected number" in task["status"]["message"]["parts"][0]["text"]
+
+
 def test_unknown_skill(server):
     """Test unknown skill error -> failed task."""
     task = _get_task(send_task("unknown", {"a": 1}))
@@ -194,4 +201,4 @@ def test_get_task(server):
 
 
 if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+    raise SystemExit(pytest.main([__file__, "-v"]))

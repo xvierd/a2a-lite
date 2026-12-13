@@ -1,16 +1,13 @@
 # 10 — Persistence Lite: pluggable TaskStore + PushNotifier
 
-This example shows how to wire a custom **protocol-level TaskStore** and a
-**PushNotifier** into an A2A Lite agent.
-
-It uses memory storage and trusted agent-level notifications. For the 1.2.0 managed SQL, durable callback and recovery path, start with [example 12](../12_production_path/) and the [deployment guide](../../../packages/python/docs/production.md). This example's ordinary skills return Messages, so they do not demonstrate queryable Task IDs; use `task=True` or an injected `TaskContext` for those.
+Start the agent and send a message to see a completion notification. The example wires an in-memory `TaskStore` into the protocol layer and a `PushNotifier` into the application. Both skills return a `Message`, so these calls produce no task ID to query. For tasks that survive a restart, see [example 12](../12_production_path/).
 
 ## What each piece does
 
 | Piece | What it does |
 |---|---|
 | `protocol_task_store` | Advanced SDK `TaskStore` extension point. Custom stores must honor request ownership and tenant scope; changing only the store does not provide shared event streams, durable callbacks or execution recovery. |
-| `push_notifier` | Called automatically after every skill completes. Two built-in options: `LogPushNotifier` (logs to stdout) and `WebhookPushNotifier` (POSTs JSON to a URL). |
+| `push_notifier` | Invoked automatically when a skill completes. Choose a local log or a webhook. |
 | `LogPushNotifier` | Zero-config notifier for development. Events are written to the Python logger. |
 | `WebhookPushNotifier` | Trusted agent-level notifier configured by the application. Reads `WEBHOOK_URL`, optionally signs with HMAC-SHA256 via `WEBHOOK_SECRET`, and retries within the process. It has no durable outbox. |
 
@@ -31,8 +28,18 @@ pip install a2a-lite
 python agent.py
 ```
 
-The agent starts on **port 8793**. All task-completion events are logged to
-the console via `LogPushNotifier`.
+Send an echo request from another terminal.
+
+```bash
+curl http://localhost:8793/ \
+  -H 'Content-Type: application/json' -H 'A2A-Version: 1.0' \
+  -d '{"jsonrpc":"2.0","method":"SendMessage","id":"1","params":{"message":{
+    "role":"ROLE_USER","messageId":"echo-1",
+    "parts":[{"text":"{\"skill\":\"echo\",\"params\":{\"message\":\"hello\"}}"}]
+  }}}'
+```
+
+The response contains `hello`. Look for `[A2A Push] skill=echo` in the agent's terminal. Stop example 09 first if it is still using port 8793.
 
 ### Trusted Application Webhook
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   Agent,
   APIKeyAuth,
-  TaskContext,
+  Artifact,
   TaskHandle,
   callRemoteSkill,
   callRemoteSkillWithHandle,
@@ -36,17 +36,20 @@ if (args[0] === 'server') {
     return 'ok';
   });
   agent.skill('greet', async ({ text }) => text);
-  agent.skill('taskProbe', { task: true, taskContext: true }, async ({ task }) => (task as TaskContext).taskId);
+  agent.skill('taskProbe', { task: true, taskContext: true }, async ({ task }) => task.taskId);
+  agent.skill('fileProbe', { parts: { file: 'doc' } }, async ({ doc }) => doc);
+  agent.skill('partsProbe', { task: true, parts: { file: 'doc', data: 'meta' } }, async ({ doc, meta }) =>
+    new Artifact({ name: 'proof' }).addText('received').addData(meta.data).addFile(doc),
+  );
   agent.skill('pause', { task: true, taskContext: true }, async ({ task, resume }) => {
     if (resume === true) return 'resumed';
-    await (task as TaskContext).update('input-required', 'Continue with resume=true');
+    await task.update('input-required', 'Continue with resume=true');
     return undefined;
   });
   agent.skill('hold', { streaming: true, taskContext: true }, async function* ({ task }) {
-    const context = task as TaskContext;
     for (let index = 0; index < 100; index++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      context.signal.throwIfAborted();
+      task.signal.throwIfAborted();
       yield String(index);
     }
   });
@@ -54,6 +57,14 @@ if (args[0] === 'server') {
     yield 'one';
     yield 'two';
     yield 'three';
+  });
+  agent.skill('streamPause', { streaming: true, taskContext: true }, async function* ({ task }) {
+    yield 'step';
+    await task.update('input-required', 'continue?');
+  });
+  agent.skill('streamFail', { streaming: true, taskContext: true }, async function* ({ task }) {
+    yield 'step';
+    await task.fail('stream error');
   });
   agent.skill('fail', { task: true }, async () => {
     throw new Error('Expected fixture failure');
@@ -70,7 +81,9 @@ if (args[0] === 'server') {
   assert.equal(await callRemoteSkill(url, 'greet', { text: 'hello' }, 10000, options), 'hello');
   const handle = (await callRemoteSkillWithHandle(url, 'taskProbe', {}, 10000, options)) as TaskHandle;
   assert.equal(handle.result, handle.taskId);
-  assert.equal((await handle.get()).id, handle.taskId);
+  const stored = await handle.get();
+  assert.ok(stored && typeof stored === 'object' && 'id' in stored);
+  assert.equal(stored.id, handle.taskId);
   const chunks: string[] = [];
   for await (const chunk of streamRemoteSkill(url, 'stream', {}, 10000, options)) chunks.push(chunk);
   assert.deepEqual(chunks.filter(Boolean), ['one', 'two', 'three']);

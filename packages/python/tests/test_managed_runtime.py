@@ -6,7 +6,7 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
-from a2a_lite import Agent, RuntimeConfig
+from a2a_lite import Agent, RuntimeConfig, TaskContext
 from a2a_lite.auth import APIKeyAuth, CompositeAuth, NoAuth
 
 
@@ -75,6 +75,45 @@ async def test_admission_covers_detached_task_and_deadline():
         stats = app.state.runtime.state.snapshot()
         assert stats["rejected"] == stats["timed_out"] == 1
         assert stats["active"] == 0
+
+
+async def test_timeout_during_continuation_preserves_history():
+    agent = Agent("deadline", "test", runtime=RuntimeConfig(execution_timeout=0.2))
+
+    @agent.skill("work", task=True)
+    async def work(task: TaskContext, resume: bool = False):
+        if resume:
+            await asyncio.sleep(10)
+        await task.update("input-required", "continue?")
+
+    app = agent.get_app()
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test", headers={"A2A-Version": "1.0"}
+        ) as client,
+    ):
+        first, second = payload(), payload()
+        task = (await client.post("/", json=first)).json()["result"]["task"]
+        assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        message = second["params"]["message"]
+        message["taskId"] = task["id"]
+        message["parts"][0]["text"] = json.dumps({"skill": "work", "params": {"resume": True}})
+        failed = (await client.post("/", json=second)).json()["result"]["task"]
+        assert failed["id"] == task["id"]
+        assert failed["status"]["state"] == "TASK_STATE_FAILED"
+        assert app.state.runtime.state.snapshot()["timed_out"] == 1
+        request = {
+            "jsonrpc": "2.0",
+            "id": "get",
+            "method": "GetTask",
+            "params": {"id": task["id"], "historyLength": 50},
+        }
+        read = (await client.post("/", json=request)).json()["result"]
+        assert [m["messageId"] for m in read["history"] if m["role"] == "ROLE_USER"] == [
+            first["params"]["message"]["messageId"],
+            message["messageId"],
+        ]
 
 
 async def test_body_output_limits_hooks_and_readiness():

@@ -12,11 +12,13 @@
  *   npx tsx examples/18_client_streaming.ts display
  *
  * Then call the display agent:
- *   curl -X POST http://localhost:8788 \
+ *   curl -X POST http://127.0.0.1:8788 \
  *     -H "Content-Type: application/json" \
- *     -d '{"jsonrpc":"2.0","method":"message/send","id":"1","params":{"message":{"role":"user","parts":[{"kind":"text","text":"{\"skill\":\"displayStory\",\"params\":{\"topic\":\"a brave robot\"}}"}],"messageId":"m1"}}}'
+ *     -H "A2A-Version: 1.0" \
+ *     -d '{"jsonrpc":"2.0","method":"SendMessage","id":"1","params":{"message":{"role":"ROLE_USER","parts":[{"text":"{\"skill\":\"displayStory\",\"params\":{\"topic\":\"a brave robot\"}}"}],"messageId":"m1"}}}'
  */
-import { Agent, AgentNetwork } from '../src';
+import { z } from 'zod';
+import { Agent, AgentNetwork } from '../src/index.js';
 
 // --- Story Agent (port 8787) — streaming skill ---
 
@@ -29,8 +31,10 @@ function createStoryAgent(): Agent {
   agent.skill(
     'tellStory',
     { description: 'Tell a short story about a topic', streaming: true },
-    async function* ({ topic }: { topic: string }) {
-      const story = `Once upon a time, there was ${topic}. ` +
+    async function* (params) {
+      const topic = z.string().parse(params.topic);
+      const story =
+        `Once upon a time, there was ${topic}. ` +
         `They went on an amazing adventure. ` +
         `Along the way, they learned the value of friendship. ` +
         `And they all lived happily ever after. The end.`;
@@ -50,7 +54,7 @@ function createStoryAgent(): Agent {
 
 function createDisplayAgent(): Agent {
   const network = new AgentNetwork();
-  network.add('story', 'http://localhost:8787');
+  network.add('story', 'http://127.0.0.1:8787');
 
   const agent = new Agent({
     name: 'DisplayAgent',
@@ -58,11 +62,12 @@ function createDisplayAgent(): Agent {
     network,
   });
 
-  agent.skill('displayStory', async ({ topic }: { topic: string }) => {
+  agent.skill('displayStory', async (params) => {
+    const topic = z.string().parse(params.topic);
     const gen = await agent.delegate('story', 'tellStory', { topic }, { stream: true });
 
     let fullStory = '';
-    for await (const chunk of gen as AsyncGenerator<string>) {
+    for await (const chunk of gen) {
       process.stdout.write(chunk);
       fullStory += chunk;
     }
@@ -81,12 +86,12 @@ const role = process.argv[2] ?? 'story';
 switch (role) {
   case 'story': {
     const agent = createStoryAgent();
-    agent.run({ port: 8787 });
+    await agent.run({ host: '127.0.0.1' });
     break;
   }
   case 'display': {
     const agent = createDisplayAgent();
-    agent.run({ port: 8788 });
+    await agent.run({ host: '127.0.0.1', port: 8788 });
     break;
   }
   default:

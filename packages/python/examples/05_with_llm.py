@@ -1,6 +1,6 @@
 """
 Agent that uses an LLM for intelligent responses.
-Supports OpenAI, Anthropic (via adapter), or any OpenAI-compatible API.
+Uses OpenAI or a compatible endpoint set via OPENAI_BASE_URL.
 
 Run with:
   export OPENAI_API_KEY=your-key
@@ -9,14 +9,16 @@ Run with:
 Test with:
   a2a-lite test http://localhost:8787 chat -p message="What is Python?"
 """
+
 import os
-from typing import Optional
+
 from a2a_lite import Agent
 
 # Initialize OpenAI client if available
 client = None
 try:
     from openai import AsyncOpenAI
+
     api_key = os.getenv("OPENAI_API_KEY")
     if api_key:
         client = AsyncOpenAI(
@@ -33,7 +35,7 @@ agent = Agent(
 
 
 @agent.skill("chat", description="Have a conversation with AI")
-async def chat(message: str, context: Optional[str] = None) -> dict:
+async def chat(message: str, context: str | None = None) -> dict:
     """Chat with the AI assistant."""
     if not client:
         return {

@@ -80,15 +80,11 @@ async def admin_only(auth: AuthResult) -> dict:
 
 @agent.skill("public_info")
 async def public_info() -> dict:
-    """
-    Public endpoint - no authentication required.
-    
-    Skills without auth parameter work normally.
-    """
+    """Share general information with any authenticated caller."""
     return {
         "agent_name": "SecureAgent",
         "version": "1.0.0",
-        "public_data": "This is visible to everyone"
+        "public_data": "This is visible to every authenticated user"
     }
 
 
@@ -107,16 +103,17 @@ if __name__ == "__main__":
     print("  API Keys: secret-key-123, client-key-456, test-key-789")
     print("  Bearer: valid-token-abc, user-token-def, admin-token-ghi")
     print("-" * 70)
-    print("Skills:")
+    print("Skills (all require a valid API key or bearer token):")
     print("  - get_secret: Requires auth")
     print("  - whoami: Returns auth info (auto-injected)")
     print("  - admin_only: Requires admin permission")
-    print("  - public_info: No auth required")
+    print("  - public_info: General information for authenticated users")
+    print("Public discovery: /.well-known/agent-card.json")
     print("=" * 70)
     print("\nA2A Lite handles:")
     print("  ✓ SHA-256 key hashing (automatic)")
     print("  ✓ Timing-safe comparison")
-    print("  ✓ 401/403 error responses")
+    print("  ✓ HTTP 401 for missing or invalid credentials")
     print("  ✓ Auth context injection")
     print("=" * 70)
     

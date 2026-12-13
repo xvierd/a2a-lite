@@ -1,23 +1,28 @@
 /**
- * Using TypeScript interfaces for type-safe inputs/outputs.
+ * Derive a TypeScript model from the schema that validates incoming JSON.
  *
- * Run: npx ts-node examples/06_typed_models.ts
+ * Run: npx tsx examples/06_typed_models.ts
  */
-import { Agent } from '../src';
+import { z } from 'zod';
+import { Agent } from '../src/index.js';
 
-interface User { name: string; email: string; age: number; }
+const userSchema = z.object({ name: z.string(), email: z.string(), age: z.number() });
+type User = z.infer<typeof userSchema>;
 const usersDb: User[] = [];
 
 const agent = new Agent({ name: 'UserService', description: 'Manages users' });
 
-agent.skill('create_user', { description: 'Create a new user' }, async ({ user }: { user: User }) => {
+agent.skill('create_user', { description: 'Create a new user' }, async (params) => {
+  const user = userSchema.parse(params.user);
   usersDb.push(user);
   return { id: usersDb.length, user, message: `Created ${user.name}` };
 });
 
 agent.skill('list_users', { description: 'List all users' }, async () => usersDb);
 
-agent.skill('find_user', { description: 'Find user by name' }, async ({ name }: { name: string }) =>
-  usersDb.find(u => u.name.toLowerCase() === name.toLowerCase()) || null);
+agent.skill('find_user', { description: 'Find user by name' }, async (params) => {
+  const name = z.string().parse(params.name);
+  return usersDb.find((u) => u.name.toLowerCase() === name.toLowerCase()) ?? null;
+});
 
-agent.run({ port: 8787 });
+await agent.run({ host: '127.0.0.1' });

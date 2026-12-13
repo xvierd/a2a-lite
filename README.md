@@ -23,15 +23,15 @@ A2A Lite provides a decorator-based API for experiments with **A2A 1.0** using t
 
 The learning profile runs locally. The authenticated and durable profiles let you explore verified identity, managed lifecycle, and persistent tasks. Supported features, deployment limits, and recovery behavior are documented in the project guides. [Feature matrix](#feature-matrix) · [Operations guide](OPERATIONS.md)
 
-> **A2A Lite 1.3.0** adds task pagination, structured streaming events and task resubscription. Lite clients use the JSON-RPC interface and tenant selected from the agent card. Python and TypeScript servers also expose HTTP+JSON. [Migration guide](MIGRATION.md) · [1.3.0 qualification](tests/evidence/2026-11-20-1.3.0/README.md)
+> **A2A Lite 1.4.0** preserves paused tasks, delivers each task result once and carries native file and data parts through both servers. The router supports calls through its merged card and each mounted agent's card. [Migration guide](MIGRATION.md) · [Local qualification](tests/evidence/2026-12-13-1.4.0/README.md)
 
-> The SDK baseline is `a2a-sdk 1.3.1` and `@a2a-js/sdk 1.3.0`. Agent cards and `A2A-Version` use `1.0`.
+> The SDK baseline is `a2a-sdk 1.4.1` and `@a2a-js/sdk 1.3.0`. Agent cards and `A2A-Version` use `1.0`. Lite clients use JSON-RPC. Both servers also expose HTTP+JSON.
 
 ## Why A2A Lite?
 
 |  | Official A2A SDK | A2A Lite |
 |---|---|---|
-| Hello World | ~80 lines, 3 files | **8 lines, 1 file** |
+| Greeting | [Card, executor and server](examples/python/01_hello_world_google/main.py) | [One decorated function](examples/python/01_hello_world_lite/agent.py) |
 | JSON schemas | Write by hand | **Auto-generated from types** |
 | Skill registration | Implement interfaces | **One decorator / method call** |
 | LLM integration | You wire it | **Built-in OpenAI / Anthropic / Ollama / Bedrock** |
@@ -67,16 +67,13 @@ npm install a2a-lite
 ```python
 from a2a_lite import Agent
 
-agent = Agent(
-    name="Greeter",
-    description="Greets people"
-)
+agent = Agent(name="Greeter", description="Greets people")
 
-@agent.skill("greet")
-async def greet(name: str) -> str:
+@agent.skill()
+def greet(name: str) -> str:
     return f"Hello, {name}!"
 
-agent.run()  # http://localhost:8787
+agent.run(host="127.0.0.1")
 ```
 
 </td>
@@ -85,23 +82,20 @@ agent.run()  # http://localhost:8787
 ```typescript
 import { Agent } from 'a2a-lite';
 
-const agent = new Agent({
-  name: 'Greeter',
-  description: 'Greets people',
-});
+const agent = new Agent({ name: 'Greeter', description: 'Greets people' });
 
-agent.skill('greet', async ({ name }) =>
-  `Hello, ${name}!`
-);
+agent.skill('greet', async ({ name }) => `Hello, ${name}!`);
 
-agent.run(); // http://localhost:8787
+await agent.run({ host: '127.0.0.1' });
 ```
 
 </td>
 </tr>
 </table>
 
-The agent now exposes an A2A v1.0 card and these endpoints:
+In Python you can also replace the last line with `print(greet("Ana"))` to try your function without a server. For in-process agent tests see [Python](packages/python/examples/09_testing.py) and [TypeScript](packages/typescript/examples/09_testing.ts).
+
+The server listens at `http://127.0.0.1:8787` and exposes an A2A 1.0 card and these endpoints.
 
 - `POST /` — JSON-RPC `SendMessage`, `SendStreamingMessage`, task lifecycle and push-notification configuration methods
 - REST (HTTP+JSON) endpoints — Python and TypeScript
@@ -115,10 +109,9 @@ The agent now exposes an A2A v1.0 card and these endpoints:
 ### Basic Skills — Just Return a Value
 
 ```python
-@agent.skill("calculate")
-async def calculate(a: float, b: float, op: str) -> float:
-    ops = {"+": a + b, "-": a - b, "*": a * b, "/": a / b}
-    return ops[op]
+@agent.skill()
+def add(a: float, b: float) -> float:
+    return a + b
 ```
 
 ### Pydantic Models — Schemas for Free
@@ -164,6 +157,8 @@ async def log_requests(ctx, next):
 
 ### File Handling — Upload & Process Files
 
+Send the skill and parameters in the text part. Attach the file as a separate A2A part with `raw` or `url`, `filename` and `mediaType`. Use `data` for a JSON object. Each argument takes a single source, either a native part or its wire representation in the named parameter.
+
 ```python
 from a2a_lite import FilePart
 
@@ -171,6 +166,16 @@ from a2a_lite import FilePart
 async def summarize(doc: FilePart) -> str:
     content = await doc.read_text()
     return f"Summary of {doc.name}: {content[:200]}..."
+```
+
+In TypeScript, bind the part kinds to parameter names. The handler receives typed objects. Use task mode to keep the artifact name, description and ordered parts.
+
+```typescript
+import { Artifact } from 'a2a-lite';
+
+agent.skill('inspect', { task: true, parts: { file: 'doc', data: 'meta' } }, async ({ doc, meta }) =>
+  new Artifact({ name: 'proof' }).addText('received').addData(meta.data).addFile(doc),
+);
 ```
 
 ### Task Tracking — Long-Running Operations
@@ -363,33 +368,30 @@ agent.skill('analyze', anthropicSkill({
 
 ### MCP Tools — Model Context Protocol
 
-Connect agents to MCP servers to access external tools and resources:
+Install `pip install 'a2a-lite[mcp]'` for Python or `npm install @modelcontextprotocol/sdk@^1.24.0` for TypeScript. Each example expects a running MCP server with a `web_search` tool.
 
 ```python
 from a2a_lite import Agent, MCPClient
 
 agent = Agent(name="ToolAgent", description="Uses external tools")
-agent.add_mcp_server("filesystem", "http://localhost:3001/sse")
-agent.add_mcp_server("github", "http://localhost:3002/sse")
+agent.add_mcp_server("http://localhost:3001/sse")
 
-@agent.skill("file_summary")
-async def file_summary(path: str, mcp: MCPClient) -> str:
-    content = await mcp.call_tool("filesystem", "read_file", {"path": path})
-    return f"File at {path}: {content[:200]}"
+@agent.skill("research")
+async def research(query: str, mcp: MCPClient):
+    return await mcp.call_tool("web_search", query=query)
 ```
 
-TypeScript equivalent:
+TypeScript loads the optional SDK when needed. It uses Streamable HTTP and can connect to legacy SSE servers.
 
 ```typescript
-import { Agent, MCPClient } from 'a2a-lite';
+import { Agent } from 'a2a-lite';
 
 const agent = new Agent({ name: 'ToolAgent', description: 'Uses external tools' });
-agent.addMcpServer('filesystem', 'http://localhost:3001/sse');
+agent.addMcpServer('http://localhost:3001/mcp');
 
-agent.skill('file_summary', async ({ path }, { mcp }) => {
-  const content = await mcp.callTool('filesystem', 'read_file', { path });
-  return `File: ${content.slice(0, 200)}`;
-});
+agent.skill('research', { mcp: true }, async ({ mcp, query }) =>
+  mcp.callTool('web_search', { query }),
+);
 ```
 
 ### Router — Multiple Agents, One Server
@@ -408,6 +410,8 @@ router.run(port=8787)
 # Merged card at /.well-known/agent-card.json
 # Each agent at /weather, /hotels, /flights
 ```
+
+Send `{"skill":"weather/forecast","params":{}}` through the merged card for a skill named `forecast`. The root dispatches unary and streaming sends. Discover `/weather/.well-known/agent-card.json` for the original skill name and the full task API, including follow-up reads and cancellation. Each child enforces its own authentication.
 
 ### Tool Schemas — Use Your Agent as LLM Tools
 

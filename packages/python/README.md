@@ -5,7 +5,7 @@
 
 **A2A Lite is an educational wrapper for learning A2A and building proofs of concept.** It provides a decorator-based API over the official A2A Python SDK. Use the official specification and SDK as the reference for protocol behavior and production integrations. [A2A specification](https://a2a-protocol.org/v1.0.1/specification/) · [Official Python SDK](https://github.com/a2aproject/a2a-python)
 
-> **A2A Lite 1.3.0** speaks A2A protocol 1.0. The package supports `a2a-sdk[http-server]>=1.2.2,<2` and locks SDK 1.3.1 for development.
+> **A2A Lite 1.4.0** speaks A2A protocol 1.0. The package supports `a2a-sdk[http-server]>=1.2.2,<2` and locks SDK 1.4.1 for development.
 >
 > - The Python client uses JSON-RPC. Discovery selects a compatible interface and retains its endpoint and tenant.
 > - The HTTP server publishes JSON-RPC and HTTP+JSON. Its card is at `/.well-known/agent-card.json`. Install `a2a-lite[grpc]` to run the separate experimental gRPC server.
@@ -207,6 +207,16 @@ from a2a_lite import FilePart
 async def summarize(doc: FilePart) -> str:
     content = await doc.read_text()
     return f"Summary: {content[:100]}..."
+```
+
+A `FilePart` parameter accepts a native raw or URL part. A `DataPart` accepts a JSON object. Supply each argument once, either as a native part or by name in `params`. Return `Artifact` for ordered multipart results. Task mode keeps its name and description.
+
+```python
+from a2a_lite import Artifact, DataPart, FilePart
+
+@agent.skill("inspect", task=True)
+async def inspect_file(doc: FilePart, meta: DataPart):
+    return Artifact(name="proof").add_text("received").add_data(meta.data).add_file(doc)
 ```
 
 ### Level 6 — Task Tracking

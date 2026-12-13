@@ -1,19 +1,14 @@
-"""
-Demo script showing multi-agent communication.
+"""Call Finance directly, then ask Reporter to delegate the same analysis.
 
-This script:
-1. Tests the Finance agent directly
-2. Tests the Reporter agent (which calls Finance agent)
-
-Prerequisites:
-  - Start finance_agent.py on port 8787
-  - Start reporter_agent.py on port 8788
+Run finance_agent.py and reporter_agent.py in separate terminals first.
 """
+
 import asyncio
 import json
-import httpx
-from uuid import uuid4
 
+import httpx
+
+from a2a_lite import AgentNetwork
 
 SAMPLE_EXPENSES = [
     {"description": "Uber ride to airport", "amount": 45.00},
@@ -27,83 +22,25 @@ SAMPLE_EXPENSES = [
 ]
 
 
-async def call_agent(url: str, skill: str, params: dict) -> dict:
-    """Call an A2A agent skill."""
-    message = json.dumps({"skill": skill, "params": params})
-
-    request_body = {
-        "jsonrpc": "2.0",
-        "method": "message/send",
-        "id": uuid4().hex,
-        "params": {
-            "message": {
-                "role": "user",
-                "parts": [{"type": "text", "text": message}],
-                "messageId": uuid4().hex,
-            }
-        }
-    }
-
-    async with httpx.AsyncClient() as client:
-        response = await client.post(url, json=request_body, timeout=30.0)
-        response.raise_for_status()
-        return response.json()
-
-
 async def main():
-    print("=" * 60)
-    print("A2A Lite Multi-Agent Demo")
-    print("=" * 60)
+    network = AgentNetwork({"finance": "http://localhost:8787", "reporter": "http://localhost:8788"})
 
-    # Test 1: Call Finance agent directly
-    print("\n1. Testing Finance Agent (port 8787)")
-    print("-" * 40)
+    category = await network.call("finance", "categorize", description="Uber ride", amount=25.00)
+    print("Single categorization", json.dumps(category, indent=2))
 
-    try:
-        result = await call_agent(
-            "http://localhost:8787",
-            "categorize",
-            {"description": "Uber ride", "amount": 25.00}
-        )
-        print("Single categorization result:")
-        print(json.dumps(result, indent=2))
-    except httpx.ConnectError:
-        print("ERROR: Finance agent not running on port 8787")
-        print("Start it with: python examples/04_multi_agent/finance_agent.py")
-        return
+    analysis = await network.call("finance", "analyze_spending", expenses=SAMPLE_EXPENSES)
+    print("Spending analysis", json.dumps(analysis, indent=2))
 
-    # Test 2: Bulk categorization
-    print("\n2. Bulk Categorization")
-    print("-" * 40)
+    report = await network.call("reporter", "generate_report", expenses=SAMPLE_EXPENSES)
+    print("Report from Reporter", json.dumps(report, indent=2))
 
-    result = await call_agent(
-        "http://localhost:8787",
-        "analyze_spending",
-        {"expenses": SAMPLE_EXPENSES}
-    )
-    print("Spending analysis:")
-    print(json.dumps(result, indent=2))
-
-    # Test 3: Call Reporter agent (which calls Finance agent)
-    print("\n3. Testing Reporter Agent (port 8788)")
-    print("-" * 40)
-
-    try:
-        result = await call_agent(
-            "http://localhost:8788",
-            "generate_report",
-            {"expenses": SAMPLE_EXPENSES}
-        )
-        print("Report from Reporter agent:")
-        print(json.dumps(result, indent=2))
-    except httpx.ConnectError:
-        print("ERROR: Reporter agent not running on port 8788")
-        print("Start it with: python examples/04_multi_agent/reporter_agent.py")
-
-    print("\n" + "=" * 60)
+    if "error" in category or "error" in analysis or report.get("data") != analysis:
+        raise SystemExit("The two agents did not produce a matching report.")
     print("Demo complete!")
-    print("=" * 60)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except httpx.ConnectError:
+        raise SystemExit("Start finance_agent.py and reporter_agent.py before running this demo.") from None

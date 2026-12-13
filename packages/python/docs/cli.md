@@ -52,7 +52,7 @@ a2a-lite init my-agent --path /custom/path
 **Generated files:**
 
 - `agent.py` — Agent with example skills (`hello`, `echo`)
-- `pyproject.toml` — Dependencies (`a2a-lite>=1.3.0,<2`)
+- `pyproject.toml` — Dependencies (`a2a-lite>=1.4.0,<2`)
 - `README.md` — Getting started
 - `tests/test_agent.py` — Unit tests with `AgentTestClient`
 - `.gitignore` — Python ignores

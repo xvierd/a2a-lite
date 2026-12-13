@@ -4,13 +4,17 @@ Example 13: MCP Tool Integration
 Demonstrates using MCP (Model Context Protocol) servers for tool calling.
 Skills can request an MCPClient instance via type hints.
 
-Prerequisites:
-    pip install a2a-lite[mcp]
-    # Have an MCP server running on localhost:5001
+Install the optional SDK with pip install 'a2a-lite[mcp]'.
 
-Run:
+Run each command in a separate terminal. The sample search runs locally.
+    python examples/13_mcp_tools.py tools
     python examples/13_mcp_tools.py
+    a2a-lite test http://localhost:8787 research -p query=MCP
 """
+
+import sys
+from contextlib import suppress
+
 from a2a_lite import Agent
 from a2a_lite.mcp import MCPClient
 
@@ -21,7 +25,7 @@ agent = Agent(
 )
 
 # Register MCP servers
-agent.add_mcp_server("http://localhost:5001")
+agent.add_mcp_server("http://localhost:5001/mcp")
 
 
 @agent.skill("research", description="Research a topic using MCP tools")
@@ -45,12 +49,23 @@ async def list_tools(mcp: MCPClient) -> dict:
     tools = await mcp.list_tools()
     return {
         "tool_count": len(tools),
-        "tools": [
-            {"name": t["name"], "description": t["description"]}
-            for t in tools
-        ],
+        "tools": [{"name": t["name"], "description": t["description"]} for t in tools],
     }
 
 
 if __name__ == "__main__":
-    agent.run(port=8787)
+    if sys.argv[1:] == ["tools"]:
+        from mcp.server.fastmcp import FastMCP
+
+        server = FastMCP("Local search", host="127.0.0.1", port=5001)
+
+        @server.tool()
+        def web_search(query: str) -> str:
+            """Look up a definition in a local sample dictionary."""
+            terms = {"MCP": "Model Context Protocol", "A2A": "Agent2Agent"}
+            return terms.get(query.upper(), "No local definition found")
+
+        with suppress(KeyboardInterrupt):
+            server.run(transport="streamable-http")
+    else:
+        agent.run(port=8787)

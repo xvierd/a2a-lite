@@ -17,7 +17,7 @@ class TestVersion:
     def test_version_command(self):
         result = runner.invoke(app, ["version"])
         assert result.exit_code == 0
-        assert "A2A Lite v1.3.0" in result.stdout
+        assert "A2A Lite v1.4.0" in result.stdout
 
 
 class TestInit:
@@ -99,7 +99,7 @@ class TestInit:
 
         content = (project_dir / "pyproject.toml").read_text()
         assert "pytest" in content
-        assert "a2a-lite>=1.3.0,<2" in content
+        assert "a2a-lite>=1.4.0,<2" in content
 
 
 class TestInspect:
@@ -229,7 +229,7 @@ class TestDoctor:
 
     @pytest.mark.parametrize(
         ("sdk_version", "expected_exit"),
-        [("1.1.2", 1), ("1.2.1", 1), ("1.2.2", 0), ("1.3.0", 0), ("2.0.0", 1)],
+        [("1.1.2", 1), ("1.2.1", 1), ("1.2.2", 0), ("1.3.0", 0), ("1.3.1", 0), ("1.4.1", 0), ("2.0.0", 1)],
     )
     def test_doctor_sdk_version_boundaries(self, monkeypatch, sdk_version, expected_exit):
         monkeypatch.setattr("a2a_lite.cli.importlib_metadata.version", lambda name: sdk_version)
@@ -307,7 +307,7 @@ class TestCreate:
         dockerfile = (project_dir / "Dockerfile").read_text()
         assert "python:3.12-slim" in dockerfile
         assert "EXPOSE 8787" in dockerfile
-        assert 'RUN pip install --no-cache-dir "a2a-lite>=1.3.0,<2"' in dockerfile
+        assert 'RUN pip install --no-cache-dir "a2a-lite>=1.4.0,<2"' in dockerfile
         readme = (project_dir / "README.md").read_text()
         assert "Docker installs the published `a2a-lite` package from PyPI." in readme
         assert "uv run --extra dev pytest tests/" in readme
@@ -337,7 +337,7 @@ class TestCreate:
         project_dir = tmp_path / "dep-agent"
         result = runner.invoke(app, ["create", "dep-agent", "--path", str(project_dir)])
         assert result.exit_code == 0
-        assert "a2a-lite>=1.3.0,<2" in (project_dir / "pyproject.toml").read_text()
+        assert "a2a-lite>=1.4.0,<2" in (project_dir / "pyproject.toml").read_text()
 
     def test_create_test_uses_test_client(self, tmp_path):
         project_dir = tmp_path / "test-agent"

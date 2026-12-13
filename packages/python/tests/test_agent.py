@@ -4,7 +4,7 @@ Tests for the Agent class.
 
 import pytest
 
-from a2a_lite import Agent
+from a2a_lite import Agent, MCPClient
 
 
 def test_agent_creation():
@@ -13,6 +13,16 @@ def test_agent_creation():
     assert agent.name == "Test"
     assert agent.description == "Test agent"
     assert agent.version == "1.0.0"
+
+
+def test_free_text_skill_with_injected_client_and_no_servers():
+    agent = Agent(name="Test", description="Test", free_text_skill="search")
+
+    @agent.skill("search")
+    async def search(message: str, tools: MCPClient):
+        return message
+
+    assert "text/plain" in agent.build_agent_card().skills[0].input_modes
 
 
 def test_agent_with_custom_version():
@@ -149,6 +159,15 @@ def test_agent_card_custom_url():
 
     card = agent.build_agent_card()
     assert card.supported_interfaces[0].url == "https://my-agent.example.com"
+
+
+@pytest.mark.parametrize(
+    ("host", "advertised"),
+    [("::1", "[::1]"), ("[::1]", "[::1]"), ("::", "localhost"), ("0.0.0.0", "localhost")],
+)
+def test_agent_card_advertises_usable_host(host, advertised):
+    card = Agent(name="Test", description="Test").build_agent_card(host, 9000)
+    assert {interface.url for interface in card.supported_interfaces} == {f"http://{advertised}:9000"}
 
 
 def test_error_handler_registration():

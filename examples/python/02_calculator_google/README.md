@@ -2,7 +2,7 @@
 
 > **Multi-skill calculator agent using Google's official A2A Python SDK.**
 
-This example demonstrates a calculator demonstration agent with 5 arithmetic skills using the official Google A2A SDK. It shows how to properly implement:
+Build a calculator with five arithmetic skills using the official A2A SDK. The example covers
 
 - **AgentCard** with multiple skills (add, subtract, multiply, divide, power)
 - **Custom AgentExecutor** with `execute()` and `cancel()` methods
@@ -16,12 +16,12 @@ This example demonstrates a calculator demonstration agent with 5 arithmetic ski
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `main.py` | Complete server with AgentExecutor implementation | ~350 |
+| `main.py` | Server and AgentExecutor | ~300 |
 | `requirements.txt` | Dependencies including a2a-sdk[http-server] | ~10 |
 | `README.md` | This documentation | ~200 |
 | `agent_card.json` | Static agent card (for reference) | ~112 |
-| `skills.py` | Calculator logic (reference) | ~150 |
-| `test_calculator.py` | Integration tests | ~127 |
+| `skills.py` | Five arithmetic operations and input validation | ~150 |
+| `test_calculator.py` | Integration tests | ~200 |
 
 ---
 
@@ -286,7 +286,7 @@ All JSON-RPC requests must include the `A2A-Version: 1.0` HTTP header.
 
 | Feature | Google SDK (this example) | A2A Lite |
 |---------|---------------------------|----------|
-| Lines of Code | ~350 | ~40 |
+| Server entry point | ~300 lines | ~40 lines |
 | Files | 1 main file | 1 file |
 | Abstraction Level | Full SDK | Lightweight wrapper |
 | Task Management | TaskStore | Built-in |

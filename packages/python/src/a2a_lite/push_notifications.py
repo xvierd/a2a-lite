@@ -34,6 +34,7 @@ import httpx
 from a2a.server.tasks import BasePushNotificationSender
 from a2a.utils.proto_utils import to_stream_response
 from a2a.utils.push_url_validator import validate_push_notification_url
+from anyio import fail_after
 from google.protobuf.json_format import MessageToDict
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,8 @@ async def _public_callback_addresses(url: httpx.URL) -> list[str]:
 async def validate_callback_url(url: str) -> bool:
     """Apply the SDK public-address policy within a bounded DNS lookup."""
     try:
-        await asyncio.wait_for(_public_callback_addresses(httpx.URL(url)), timeout=CALLBACK_DNS_TIMEOUT)
+        with fail_after(CALLBACK_DNS_TIMEOUT):
+            await _public_callback_addresses(httpx.URL(url))
         return True
     except (httpx.InvalidURL, TypeError, ValueError, OSError, asyncio.TimeoutError):
         return False
@@ -111,8 +113,11 @@ class PublicWebhookTransport(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         url = request.url
         try:
-            ips = await asyncio.wait_for(_public_callback_addresses(url), timeout=CALLBACK_DNS_TIMEOUT)
-        except asyncio.TimeoutError as error:
+            # Keep both deadlines in the delivery task. Nested asyncio.wait_for
+            # can lose cancellation when DNS completes on Python 3.10.
+            with fail_after(CALLBACK_DNS_TIMEOUT):
+                ips = await _public_callback_addresses(url)
+        except TimeoutError as error:
             raise httpx.ConnectTimeout("Push notification DNS lookup timed out", request=request) from error
         except (OSError, ValueError) as error:
             raise httpx.ConnectError(str(error), request=request) from error
@@ -157,7 +162,8 @@ class ProtocolPushSender(BasePushNotificationSender):
 
     async def _dispatch_notification(self, event, push_info, task_id):
         try:
-            return await asyncio.wait_for(self._deliver(event, push_info), timeout=CALLBACK_DELIVERY_TIMEOUT)
+            with fail_after(CALLBACK_DELIVERY_TIMEOUT):
+                return await self._deliver(event, push_info)
         except Exception:
             # Exception text/tracebacks can include URLs, query credentials,
             # request headers or response bodies controlled by the callback.
@@ -192,7 +198,7 @@ class PushNotifier(ABC):
 
             async def notify(self, event: dict) -> None:
                 import httpx
-                text = f"Skill `{event['skill']}` completed: {event['status']}"
+                text = f"Skill `{event['skill']}` reached {event['status']}"
                 async with httpx.AsyncClient() as client:
                     await client.post(self.url, json={"text": text})
     """
@@ -200,13 +206,13 @@ class PushNotifier(ABC):
     @abstractmethod
     async def notify(self, event: dict[str, Any]) -> None:
         """
-        Send a notification for a skill completion event.
+        Send a notification when a skill returns, pauses or fails.
 
         Args:
             event: dict with keys:
-                - skill (str): the skill that completed
-                - result (Any): the skill's return value
-                - status (str): "completed" | "failed"
+                - skill (str): the skill name
+                - result (Any): the skill's return value, or None for a paused or failed task
+                - status (str): "completed" | "failed" | "canceled" | "input-required" | "auth-required"
                 - timestamp (float): unix timestamp
                 - agent (str): agent name
         """

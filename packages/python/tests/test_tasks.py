@@ -266,6 +266,15 @@ class TestTaskContext:
 
 class TestTaskStoreEdgeCases:
     @pytest.mark.asyncio
+    async def test_late_update_of_evicted_task_preserves_newer_entry(self):
+        store = TaskStore(max_size=1)
+        old = await store.create("old", {})
+        current = await store.create("current", {})
+        old.update_status(TaskState.COMPLETED)
+        await store.update(old)
+        assert await store.list() == [current]
+
+    @pytest.mark.asyncio
     async def test_list_with_limit(self):
         """Test that list respects the limit parameter."""
         store = TaskStore()

@@ -1,33 +1,6 @@
 # LLM Integration - A2A Lite (Python)
 
-> **LLM-powered agent with minimal boilerplate.**
-
-This example demonstrates how A2A Lite simplifies building LLM-powered agents using the `@openai_skill` / `@anthropic_skill` decorators — no custom LLM client, no manual SSE.
-
----
-
-## 📋 Complexity Level: **ADVANCED** (simplified!)
-
-**Concepts Covered:**
-- LLM integration with `a2a_lite.llm` decorators
-- Multi-provider support (OpenAI/Anthropic)
-- Token streaming with `streaming=True`
-- Lazy provider imports (the agent starts without API keys)
-
----
-
-## 📁 Files Overview
-
-| File | Purpose | Lines |
-|------|---------|-------|
-| `agent.py` | Complete LLM agent | ~110 |
-| `requirements.txt` | Dependencies | ~4 |
-
-**Total: ~114 lines across 2 files**
-
-Compare to Google SDK: **~377 lines (main.py) → 70% reduction!**
-
----
+Try `info` without an API key. Then choose OpenAI or Anthropic to try `chat` and `chat_stream`. Both skills use the same provider and model. The streaming skill adds `streaming=True` to both decorators.
 
 ## 🚀 Quick Start
 
@@ -38,20 +11,17 @@ python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 
-export OPENAI_API_KEY="your-key"
 python agent.py
 ```
 
-The provider package is only needed at call time:
-`pip install 'a2a-lite[openai]'` (default) or `a2a-lite[anthropic]`
-(select with `LLM_PROVIDER=anthropic`, model with `LLM_MODEL`).
+The agent listens on port 8792. To enable chat, set `OPENAI_API_KEY` in the agent's terminal and restart it. For Anthropic, install `pip install 'a2a-lite[anthropic]'` and set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. Use `LLM_MODEL` to select a model available to your account. Provider calls may incur charges.
 
 ---
 
 ## 🧪 Testing
 
 ```bash
-# Simple chat (requires OPENAI_API_KEY)
+# Agent configuration (no API key needed)
 curl -X POST http://localhost:8792/ \
   -H "Content-Type: application/json" \
   -H "A2A-Version: 1.0" \
@@ -63,12 +33,12 @@ curl -X POST http://localhost:8792/ \
       "message": {
         "role": "ROLE_USER",
         "messageId": "msg-1",
-        "parts": [{"text": "{\"skill\": \"chat\", \"params\": {\"message\": \"Hello!\"}}"}]
+        "parts": [{"text": "{\"skill\": \"info\"}"}]
       }
     }
   }'
 
-# Agent configuration (no API key needed)
+# Simple chat (requires the selected provider's key)
 curl -X POST http://localhost:8792/ \
   -H "Content-Type: application/json" \
   -H "A2A-Version: 1.0" \
@@ -80,11 +50,13 @@ curl -X POST http://localhost:8792/ \
       "message": {
         "role": "ROLE_USER",
         "messageId": "msg-2",
-        "parts": [{"text": "{\"skill\": \"info\"}"}]
+        "parts": [{"text": "{\"skill\": \"chat\", \"params\": {\"message\": \"Hello!\"}}"}]
       }
     }
   }'
 ```
+
+To stream the reply, use `curl -N`, add `-H "Accept: text/event-stream"`, change the method to `SendStreamingMessage` and the skill to `chat_stream`.
 
 ---
 
@@ -124,7 +96,7 @@ async def chat_stream(message: str) -> str:
 | Feature | Google SDK | A2A Lite |
 |---------|------------|----------|
 | **LLM Client** | Custom implementation | `@openai_skill` / `@anthropic_skill` |
-| **Provider Switch** | Code changes | `LLM_PROVIDER` env var |
+| **Provider Switch** | `LLM_PROVIDER` env var | `LLM_PROVIDER` env var |
 | **Streaming** | Manual SSE + TaskUpdater | `streaming=True` |
 | **Wiring** | DefaultRequestHandler + routes | `agent.run()` |
 

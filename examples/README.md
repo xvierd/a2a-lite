@@ -2,7 +2,16 @@
 
 > These examples show A2A Lite in Python and TypeScript, with side-by-side comparisons against the official Python SDK. LLM integrations require provider configuration.
 >
-> The examples use **A2A 1.0** with `a2a-sdk 1.2.2` for Python and `@a2a-js/sdk 1.3.0` for TypeScript.
+> The examples use **A2A 1.0** with `a2a-sdk 1.4.1` for Python and `@a2a-js/sdk 1.3.0` for TypeScript.
+
+## Try code locally
+
+Start with [Python](../packages/python/examples/01_hello_world.py) or [TypeScript](../packages/typescript/examples/01_hello_world.ts). To change a function and check its result in one process, try the built-in test client. These exercises require no model key, database or Docker service.
+
+| Language | Prepare the checkout once | Run a local exercise |
+| --- | --- | --- |
+| Python | `make setup` | `packages/python/.venv/bin/python packages/python/examples/09_testing.py` |
+| TypeScript | `make setup-ts` | `cd packages/typescript && npx tsx examples/09_testing.ts` |
 
 ## Run with Make
 
@@ -49,18 +58,9 @@ pip install a2a-lite
 
 ---
 
-## Python example comparison
+## Compare the code
 
-| Example | Official SDK (main.py) | A2A Lite (agent.py) | Reduction |
-|---------|----------------------|---------------------|-----------|
-| **Hello World** | ~203 lines | ~35 lines | **83%** |
-| **Calculator** | ~343 lines | ~69 lines | **80%** |
-| **File Handling** | ~354 lines | ~116 lines | **67%** |
-| **Authentication** | ~249 lines | ~123 lines | **51%** |
-| **Streaming** | ~267 lines | ~146 lines | **45%** |
-| **LLM Integration** | ~377 lines | ~105 lines | **72%** |
-
----
+Start with the [Lite greeting](python/01_hello_world_lite/agent.py) and the [same exercise with the official SDK](python/01_hello_world_google/main.py). In Lite you write the handler and register it as a skill. The wrapper sets up the protocol executor, card and routes. Try [arithmetic](python/02_calculator_lite/agent.py) next, then [streaming](python/06_streaming_lite/agent.py).
 
 ## Directory layout
 
@@ -266,6 +266,17 @@ await updater.complete()                                 # Or call failed() or c
 ---
 
 ## Validation
+
+Run each Python example in its own process because examples reuse module names. From the repository root with the development dependencies installed, run
+
+```sh
+for example in examples/python/*_lite/test_*.py; do
+  packages/python/.venv/bin/python -m pytest -q "$example" || exit 1
+done
+npm --prefix packages/typescript run typecheck:examples
+```
+
+[Local 1.4.0 results](../tests/evidence/2026-12-13-1.4.0/README.md)
 
 On October 17, 2026, all six official Python SDK examples passed syntax compilation, import, application construction, and agent card retrieval with `a2a-sdk 1.2.2`.
 

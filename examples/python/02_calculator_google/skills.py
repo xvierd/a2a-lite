@@ -109,7 +109,7 @@ def _validate_numbers(*numbers: float) -> None:
         SkillError: If any argument is not a number
     """
     for n in numbers:
-        if not isinstance(n, (int, float)):
+        if isinstance(n, bool) or not isinstance(n, (int, float)):
             raise SkillError(f"Expected number, got {type(n).__name__}")
 
 

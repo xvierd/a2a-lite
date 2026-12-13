@@ -1,0 +1,42 @@
+{
+  "postgres": "16.2",
+  "execution": "Local ephemeral PostgreSQL with direct database CLI tools. Docker was offline.",
+  "results": [
+    {
+      "language": "python",
+      "twoReplicaRead": true,
+      "processKill": true,
+      "restart": true,
+      "pgDumpRestore": true,
+      "callbackDecryption": true,
+      "ownerIsolation": true,
+      "pausedTaskContinuation": true,
+      "continuationOwnerIsolation": true,
+      "packageDatabaseTests": true,
+      "activeExecutionTested": true,
+      "remoteSubscribe": true,
+      "remoteCancel": true,
+      "terminalFence": true,
+      "ordinaryCrashExplicitlyFailed": true,
+      "observedReconciliationSeconds": 30.119127666999702
+    },
+    {
+      "language": "typescript",
+      "twoReplicaRead": true,
+      "processKill": true,
+      "restart": true,
+      "pgDumpRestore": true,
+      "callbackDecryption": true,
+      "ownerIsolation": true,
+      "pausedTaskContinuation": true,
+      "continuationOwnerIsolation": true,
+      "packageDatabaseTests": true,
+      "activeExecutionTested": true,
+      "remoteSubscribe": true,
+      "remoteCancel": true,
+      "terminalFence": true,
+      "ordinaryCrashExplicitlyFailed": true,
+      "observedReconciliationSeconds": 15.158236208000744
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""One loopback JSON-RPC exchange with no lastChunk field on either artifact update."""
+"""One loopback JSON-RPC exchange with an optional explicit lastChunk."""
 
 import json
 from contextlib import contextmanager
@@ -60,13 +60,17 @@ class Handler(BaseHTTPRequestHandler):
         ids = {"taskId": task["id"], "contextId": task["contextId"]}
         for fragment, append in [("first ", False), ("second", True)]:
             artifact = {"artifactId": "same-artifact", "parts": [{"text": fragment}]}
-            emit({"artifactUpdate": {**ids, "artifact": artifact, "append": append}})
+            update = {**ids, "artifact": artifact, "append": append}
+            if append and self.server.mark_last:
+                update["lastChunk"] = True
+            emit({"artifactUpdate": update})
         emit({"statusUpdate": {**ids, "status": {"state": "TASK_STATE_COMPLETED"}}})
 
 
 @contextmanager
-def artifact_peer():
+def artifact_peer(mark_last=False):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.mark_last = mark_last
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:

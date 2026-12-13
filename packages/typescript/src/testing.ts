@@ -14,6 +14,7 @@ import type { Agent } from './agent.js';
 import type { AgentCard } from '@a2a-js/sdk';
 import type { Request, Response, NextFunction } from 'express';
 import type { SkillDefinition } from './types.js';
+import { MCPClient } from './mcp/index.js';
 
 /**
  * Internal interface used to access private Agent fields in tests
@@ -21,6 +22,7 @@ import type { SkillDefinition } from './types.js';
  */
 interface AgentInternals {
   skills: Map<string, SkillDefinition>;
+  mcpServers: string[];
 }
 
 /** Type guard: checks if a value is async iterable. */
@@ -98,7 +100,7 @@ export class AgentTestClient {
     };
 
     // Use a promise-based approach to invoke the route handler
-    return new Promise((resolve, reject) => {
+    return new Promise<TestResult>((resolve, reject) => {
       const mockReq = {
         body: requestBody,
         method: 'POST',
@@ -155,7 +157,7 @@ export class AgentTestClient {
         if (err) reject(err instanceof Error ? err : new Error(String(err)));
       };
       app(mockReq as unknown as Request, mockRes as unknown as Response, next);
-    });
+    }).finally(() => app.locals.a2aCloseMcp?.());
   }
 
   /**
@@ -163,7 +165,7 @@ export class AgentTestClient {
    */
   async stream(skill: string, params: Record<string, unknown> = {}): Promise<unknown[]> {
     // Access skill directly for streaming tests via typed internal interface
-    const skills = (this.agent as unknown as AgentInternals).skills;
+    const { skills, mcpServers } = this.agent as unknown as AgentInternals;
     const skillDef = skills.get(skill);
 
     if (!skillDef) {
@@ -171,21 +173,25 @@ export class AgentTestClient {
     }
 
     const results: unknown[] = [];
-    const gen = skillDef.handler(params);
+    const mcp = skillDef.needsMcp ? new MCPClient(mcpServers) : undefined;
+    try {
+      const gen = skillDef.handler(mcp ? { ...params, [skillDef.mcpParam ?? 'mcp']: mcp } : params);
 
-    if (isAsyncIterable(gen)) {
-      for await (const value of gen) {
-        results.push(value);
+      if (isAsyncIterable(gen)) {
+        for await (const value of gen) {
+          results.push(value);
+        }
+      } else if (isIterable(gen)) {
+        for (const value of gen) {
+          results.push(value);
+        }
+      } else {
+        results.push(await gen);
       }
-    } else if (isIterable(gen)) {
-      for (const value of gen) {
-        results.push(value);
-      }
-    } else {
-      results.push(await gen);
+      return results;
+    } finally {
+      await mcp?.close();
     }
-
-    return results;
   }
 
   /**

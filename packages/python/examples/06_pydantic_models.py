@@ -1,13 +1,12 @@
 """
-Example: Using Pydantic models for type-safe inputs/outputs.
-
-This is the SIMPLEST way to handle complex data - just use Pydantic!
+Use Pydantic to validate a nested user object.
 
 Run: python examples/06_pydantic_models.py
-Test: a2a-lite test http://localhost:8787 create_user -p '{"user": {"name": "Alice", "email": "alice@example.com", "age": 30}}'
+Test: a2a-lite test http://localhost:8787 create_user -p 'user={"name":"Alice","email":"alice@example.com","age":30}'
 """
+
 from pydantic import BaseModel
-from typing import List, Optional
+
 from a2a_lite import Agent
 
 
@@ -18,12 +17,6 @@ class User(BaseModel):
     age: int
 
 
-class UserResponse(BaseModel):
-    id: int
-    user: User
-    message: str
-
-
 # Create agent
 agent = Agent(
     name="UserService",
@@ -31,7 +24,7 @@ agent = Agent(
 )
 
 # Fake database
-users_db: List[User] = []
+users_db: list[User] = []
 
 
 @agent.skill("create_user", description="Create a new user")
@@ -49,18 +42,18 @@ async def create_user(user: User) -> dict:
 
 
 @agent.skill("list_users", description="List all users")
-async def list_users() -> List[dict]:
+async def list_users() -> list[dict]:
     """Return all users."""
     return [u.model_dump() for u in users_db]
 
 
 @agent.skill("find_user", description="Find user by name")
-async def find_user(name: str) -> Optional[dict]:
+async def find_user(name: str) -> dict:
     """Find a user by name."""
     for user in users_db:
         if user.name.lower() == name.lower():
             return user.model_dump()
-    return None
+    return {"error": f"User {name} not found"}
 
 
 if __name__ == "__main__":

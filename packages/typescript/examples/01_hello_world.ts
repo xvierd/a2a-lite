@@ -1,17 +1,12 @@
 /**
  * Simplest possible A2A Lite agent.
  *
- * Run with: npx ts-node examples/01_hello_world.ts
+ * Run with: npx tsx examples/01_hello_world.ts
  */
-import { Agent } from '../src';
+import { Agent } from '../src/index.js';
 
-const agent = new Agent({
-  name: 'HelloWorld',
-  description: 'A simple greeting agent',
-});
+const agent = new Agent({ name: 'HelloWorld', description: 'A simple greeting agent' });
 
-agent.skill('greet', { description: 'Greet someone by name' }, async ({ name = 'World' }) => {
-  return `Hello, ${name}!`;
-});
+agent.skill('greet', async ({ name = 'World' }) => `Hello, ${name}!`);
 
-agent.run({ port: 8787 });
+await agent.run({ host: '127.0.0.1' });

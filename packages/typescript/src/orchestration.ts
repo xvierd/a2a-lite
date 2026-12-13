@@ -574,18 +574,21 @@ export async function* streamRemoteSkill(
   options: RemoteCallOptions = {},
 ): AsyncGenerator<string> {
   for await (const event of streamRemoteSkillEvents(agentUrl, skill, params, timeout, options)) {
+    const { raw } = event;
     if (event.$case === 'message') {
       yield* textParts(event.value.parts);
     } else if (event.$case === 'artifactUpdate') {
       yield* textParts(event.value.artifact?.parts);
-    } else {
+    } else if (event.$case === 'task' || event.$case === 'statusUpdate') {
       const status = event.value.status;
       if (status?.state === TaskState.TASK_STATE_FAILED) {
         throw new RemoteAgentError(textParts(status.message?.parts).next().value || 'Remote task failed', {
-          result: event.raw,
+          result: raw,
         });
       }
       yield* textParts(status?.message?.parts);
+    } else {
+      throw new RemoteAgentError('Unsupported A2A 1.0 stream event.', { result: raw });
     }
   }
 }

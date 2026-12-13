@@ -19,6 +19,14 @@
 import { randomUUID } from 'crypto';
 import type { Task, TaskState, TaskStatus, TaskStore } from './types.js';
 
+/** Keep explicit context updates and executor outcomes in the same bounded history. */
+export function recordTaskStatus(task: Task, status: TaskStatus, maxHistory: number): void {
+  task.history.push({ ...task.status });
+  if (task.history.length > maxHistory) task.history.splice(0, task.history.length - maxHistory);
+  task.status = status;
+  task.updatedAt = status.timestamp;
+}
+
 /** In-memory learning store; synchronous Map mutations are atomic in one JS isolate. */
 export class InMemoryTaskStore implements TaskStore {
   private tasks: Map<string, Task> = new Map();
@@ -117,12 +125,6 @@ export class TaskContext {
     this.signal.throwIfAborted();
     if (message && Buffer.byteLength(message) > 1048576) throw new Error('Task status message limit exceeded');
     if (['completed', 'failed', 'canceled'].includes(this.state)) return;
-    // Save current status to history
-    this.task.history.push({ ...this.task.status });
-    if (this.task.history.length > this.maxHistory)
-      this.task.history.splice(0, this.task.history.length - this.maxHistory);
-
-    // Update status
     const newStatus: TaskStatus = {
       state,
       message,
@@ -130,8 +132,7 @@ export class TaskContext {
       timestamp: new Date(),
     };
 
-    this.task.status = newStatus;
-    this.task.updatedAt = new Date();
+    recordTaskStatus(this.task, newStatus, this.maxHistory);
 
     // Notify callbacks
     for (const callback of this.statusCallbacks) {

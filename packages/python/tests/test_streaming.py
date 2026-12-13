@@ -62,7 +62,7 @@ class TestCollectGenerator:
     async def test_empty_async_generator(self):
         async def gen():
             return
-            yield  # noqa: unreachable
+            yield  # Keep this an async generator.
 
         result = await collect_generator(gen())
         assert result == []
@@ -71,7 +71,7 @@ class TestCollectGenerator:
     async def test_empty_sync_generator(self):
         def gen():
             return
-            yield  # noqa: unreachable
+            yield  # Keep this a generator.
 
         result = await collect_generator(gen())
         assert result == []
@@ -152,7 +152,7 @@ class TestStreamGenerator:
 
         async def gen():
             return
-            yield  # noqa: unreachable
+            yield  # Keep this an async generator.
 
         await stream_generator(gen(), MockEventQueue())
         assert len(events) == 0

@@ -1,8 +1,10 @@
 # A2A Lite Roadmap
 
-## SDK and consumer compatibility · 1.3.0
+## SDK and consumer compatibility · 1.4.0
 
-The Python and TypeScript clients discover tenant-specific endpoints, surface errors during streaming and support task listing and resubscription. The interoperability workflow runs official clients, Google ADK, selected upstream conformance cases and PostgreSQL recovery against the public entry points. See the [audit](tasks/2026-11-20-auditoria-a2a.md) and [migration guide](MIGRATION.md).
+The Python and TypeScript servers preserve task prompts, history and native parts. Router discovery and MCP tools have live integration tests. The compatibility workflow checks the official clients, two versions of Google ADK, selected upstream conformance cases and PostgreSQL recovery. [Local qualification](tests/evidence/2026-12-13-1.4.0/README.md) · [Migration guide](MIGRATION.md)
+
+The advertised protocol stays on 1.0. Before adopting 1.1, verify new event variants, task generations and migration of existing database records against a stable release. The existing Lite clients require JSON-RPC. Additional client transports, extension negotiation and optional SDK plugins remain future work.
 
 ## ✅ Implemented
 

@@ -2,15 +2,42 @@
 Tests for the MCP integration module.
 """
 
+import sys
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from a2a_lite import Agent
-from a2a_lite.mcp import MCPClient, _extract_mcp_content
+from a2a_lite.mcp import MCPClient, MCPError, _extract_mcp_content
 
 
 class TestMCPClient:
+    async def test_optional_sdk_only_required_on_first_connection(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "mcp", None)
+        async with MCPClient(["https://unused.invalid/mcp"]) as client:
+            with pytest.raises(ImportError, match=r"pip install a2a-lite\[mcp\]"):
+                await client.call_tool("echo")
+            with pytest.raises(ImportError, match=r"pip install a2a-lite\[mcp\]"):
+                await client.list_tools()
+            assert not client._owners
+
+    async def test_tool_results_retry_only_for_the_requested_tool(self):
+        first, second = "https://first.invalid", "https://second.invalid"
+        async with MCPClient([first, second]) as client:
+            a, b = AsyncMock(), AsyncMock()
+            client._sessions = {first: a, second: b}
+            a.call_tool.return_value = SimpleNamespace(
+                isError=True, content=[SimpleNamespace(text="Unknown tool: echo")]
+            )
+            b.call_tool.return_value = SimpleNamespace(content=[], structuredContent={"answer": 42})
+            assert await client.call_tool("echo") == {"answer": 42}
+            for error in ("Unknown tool: downstream", "Tool 'echo' failed: file not found"):
+                a.call_tool.return_value = SimpleNamespace(isError=True, content=[SimpleNamespace(text=error)])
+                with pytest.raises(MCPError, match=error):
+                    await client.call_tool("echo")
+            b.call_tool.assert_awaited_once()
+
     def test_create_empty(self):
         client = MCPClient()
         assert client._server_urls == []

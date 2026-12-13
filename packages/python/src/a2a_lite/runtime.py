@@ -89,6 +89,8 @@ class LimitedEventQueue:
                 TaskState.TASK_STATE_FAILED,
                 TaskState.TASK_STATE_CANCELED,
                 TaskState.TASK_STATE_REJECTED,
+                TaskState.TASK_STATE_INPUT_REQUIRED,
+                TaskState.TASK_STATE_AUTH_REQUIRED,
             )
         await self.queue.enqueue_event(event)
 
@@ -99,6 +101,8 @@ class LimitedEventQueue:
 
         if self.terminal:
             return
+        if self.task is None:
+            self.task = context.current_task
         if self.task is None:
             self.task = new_task_from_user_message(context.message)
             self.task.id, self.task.context_id = context.task_id, context.context_id
@@ -209,11 +213,15 @@ class RuntimeLifecycle:
             return
         self.closed = True
 
-        async def bounded_close(operation):
+        async def bounded_close(operation, *, persistence=False):
             closing = asyncio.create_task(operation)
             _, pending = await asyncio.wait({closing}, timeout=self.state.config.shutdown_timeout)
             if pending:
                 self.state.uncooperative = max(self.state.uncooperative, 1)
+                if persistence:
+                    from .persistence import logger
+
+                    logger.warning("Persistence shutdown timed out. Lease revocation may still be pending")
                 closing.cancel()
                 closing.add_done_callback(lambda done: None if done.cancelled() else done.exception())
                 return None
@@ -227,9 +235,11 @@ class RuntimeLifecycle:
                 await bounded_close(run_hooks(self.agent._on_shutdown))
             finally:
                 if self.backend:
-                    # Leave room for pool/client disposal after bounded lease
-                    # revocation, runner cancellation and callback cancellation.
-                    count = await bounded_close(self.backend.close(timeout=self.state.config.shutdown_timeout / 4))
+                    # Give persistence the whole phase to commit. The outer
+                    # bound still applies to backends that ignore the timeout.
+                    count = await bounded_close(
+                        self.backend.close(timeout=self.state.config.shutdown_timeout), persistence=True
+                    )
                     self.state.uncooperative = max(self.state.uncooperative, count or 0)
 
 
@@ -267,13 +277,15 @@ class ManagedRuntime:
 async def start_http(agent, host, port, log_level):
     import uvicorn
 
+    from .agent import _display_host
+
     sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind((host, port))
         sock.listen(128)
         actual_port = sock.getsockname()[1]
-        display_host = "localhost" if host in ("0.0.0.0", "::") else host
+        display_host = _display_host(host)
         app = agent._build_app(display_host, actual_port)
 
         class EmbeddedServer(uvicorn.Server):

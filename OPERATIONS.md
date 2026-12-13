@@ -65,6 +65,8 @@ Every attempt must retain public-HTTPS validation, pinned validated DNS, TLS hos
 
 ## Backup, upgrades and incidents
 
+For Python 1.4.0, rerun `await storage.migrate()` with the existing configuration before starting replicas. This refreshes execution triggers for continuation in both SQLite and PostgreSQL. If shutdown reports `uncooperative` while a write lock is held, revocation can continue while the event loop remains alive. Check the lease and worker state before assuming ownership has been released. [Upgrade notes](MIGRATION.md)
+
 Back up the database and the external encryption-key configuration separately. Test restoration into an isolated database with the same schema version. Keep automatic callback dispatch disabled during validation. Verify task reads, owner and tenant isolation, configuration decryption and queued-delivery identities before allowing restored workers to send callbacks. A database dump without the necessary decryption keys cannot recover callback secrets.
 
 During a rolling upgrade, keep overlapping workers on compatible schema and event formats. Run migrations before accepting new work, retain a rollback-compatible application version, and avoid destructive schema changes until old workers have drained. Do not roll back to code that derives different ownership keys without an explicit data migration.
@@ -79,7 +81,7 @@ During a rolling upgrade, keep overlapping workers on compatible schema and even
 
 ## Qualification
 
-The [1.3.0 qualification](tests/evidence/2026-11-20-1.3.0/README.md) records SDK compatibility, conformance and recovery results. The [1.2.0 load measurements](tests/evidence/2026-10-17-1.2.0/README.md) include the workload and hardware used.
+The [1.4.0 local qualification](tests/evidence/2026-12-13-1.4.0/README.md) records SDK compatibility, selected conformance cases and recovery results. [Previous release evidence](tests/evidence/2026-11-20-1.3.0/README.md)
 
 Run the [interoperability gates](tests/interop/README.md) against the exact code and SDK versions being deployed. The four Lite client/server combinations cover the common JSON-RPC surface. The official SDK probes use discovery to exercise JSON-RPC and HTTP+JSON on both servers. The extended profile also exercises the independent upstream server. Python gRPC is optional and has its own package tests. [Google ADK and TCK qualification](tests/qualification/README.md)
 
@@ -87,4 +89,4 @@ Use the load runner to record hardware, workload, concurrency, throughput, p95/p
 
 Run the [dependency checks](tests/security/README.md) on the resolved deployment environment as well
 as the package development environment. Keep scan dates and dependency versions with test results.
-The [interoperability workflow](.github/workflows/compatibility.yml) runs official consumer and card checks on pull requests. Main, scheduled and manual runs also qualify ADK, the broader TCK profile and PostgreSQL crash recovery.
+The [interoperability workflow](.github/workflows/compatibility.yml) runs official consumer, ADK and card checks on pull requests. Main, scheduled and manual runs add the broader TCK profile and PostgreSQL crash recovery.

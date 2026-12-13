@@ -8,7 +8,7 @@
  *
  *   const agent = new Agent({ name: "Bot", description: "My bot" });
  *
- *   agent.skill("greet", async ({ name }: { name: string }) => {
+ *   agent.skill("greet", async ({ name }) => {
  *     return `Hello, ${name}!`;
  *   });
  *
@@ -21,7 +21,7 @@
  *
  * With streaming:
  *   agent.skill("chat", { streaming: true }, async function* ({ message }) {
- *     for (const word of message.split(' ')) {
+ *     for (const word of String(message).split(' ')) {
  *       yield word + ' ';
  *     }
  *   });
@@ -45,6 +45,8 @@ export { AgentTestClient, AsyncAgentTestClient, TestClientError, TestResult } fr
 export type {
   AgentConfig,
   SkillConfig,
+  SkillPartBindings,
+  SkillPartHandler,
   SkillDefinition,
   SkillHandler,
   AuthProvider,

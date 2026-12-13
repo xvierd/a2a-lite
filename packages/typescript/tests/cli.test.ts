@@ -106,13 +106,16 @@ describe('CLI init', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('scaffolds a project with a2a-lite >=1.0.0', async () => {
+  it('scaffolds a strictly typed project for the current release', async () => {
     const target = join(dir, 'my-agent');
     const { code } = await runCli('init', target);
     expect(code).toBe(0);
 
     const pkg = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'));
-    expect(pkg.dependencies['a2a-lite']).toBe('>=1.0.0');
+    const release = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8'));
+    expect(pkg.name).toBe('my-agent');
+    expect(pkg.dependencies['a2a-lite']).toBe(`^${release.version}`);
+    expect(pkg.scripts.test).toContain('tsc --noEmit --strict');
 
     const agentTs = readFileSync(join(target, 'agent.ts'), 'utf8');
     expect(agentTs).toContain("import { Agent } from 'a2a-lite'");

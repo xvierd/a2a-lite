@@ -55,7 +55,7 @@ describe('Built-in Middlewares', () => {
       const agent = new Agent({ name: 'Bot', description: 'Test' });
       const customLogger = { info: vi.fn(), error: vi.fn() };
 
-      agent.use(loggingMiddleware({ logger: customLogger as any }));
+      agent.use(loggingMiddleware({ logger: customLogger }));
       agent.skill('test', async () => 'result');
 
       const client = new AgentTestClient(agent);

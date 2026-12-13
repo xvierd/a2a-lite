@@ -31,6 +31,8 @@ class TestResult:
     - .raw_response — the full A2A response dict
     """
 
+    __test__ = False  # Helper class imported into pytest modules.
+
     _data: Any
     _text: str
     raw_response: dict[str, Any]
@@ -263,7 +265,7 @@ class AgentTestClient:
 class TestClientError(Exception):
     """Error from test client."""
 
-    pass
+    __test__ = False
 
 
 # Async version for async tests

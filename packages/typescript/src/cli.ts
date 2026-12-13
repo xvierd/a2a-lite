@@ -10,7 +10,8 @@
 
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { z } from 'zod';
 import { sendSkillRequest } from './orchestration.js';
 import { parseDiscoveryCard, selectJsonRpcInterface, type DiscoveryCard } from './discovery.js';
 
@@ -40,7 +41,7 @@ function getVersion(): string {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     return pkg.version;
   } catch {
-    return '1.3.0';
+    return '1.4.0';
   }
 }
 
@@ -70,26 +71,24 @@ async function cmdInit(name: string): Promise<void> {
   const dir = resolve(name);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 
-  const safeName = name.replace(/[^a-z0-9-]/gi, '-').toLowerCase();
+  const displayName = basename(dir);
+  const safeName = displayName.replace(/[^a-z0-9-]/gi, '-').toLowerCase();
 
   writeFileSync(
     join(dir, 'agent.ts'),
-    `/**
- * ${name} - A2A Lite Agent
- */
-import { Agent } from 'a2a-lite';
+    `import { Agent } from 'a2a-lite';
 
-const agent = new Agent({ name: '${name}', description: 'A simple A2A Lite agent' });
+const agent = new Agent({ name: ${JSON.stringify(displayName)}, description: 'A simple A2A Lite agent' });
 
-agent.skill('hello', async ({ name = 'World' }: { name?: string }) => {
+agent.skill('hello', async ({ name = 'World' }) => {
   return \`Hello, \${name}!\`;
 });
 
-agent.skill('echo', async ({ message }: { message: string }) => {
+agent.skill('echo', async ({ message }) => {
   return { received: message, echoed: true };
 });
 
-const runtime = await agent.run();
+const runtime = await agent.run({ host: '127.0.0.1', port: Number(process.env.PORT ?? 8787) });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void runtime.stop(); });
 `,
   );
@@ -101,9 +100,12 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => 
         name: safeName,
         version: '0.1.0',
         type: 'module',
-        scripts: { start: 'npx tsx agent.ts', test: 'vitest run' },
-        dependencies: { 'a2a-lite': '>=1.0.0', express: '>=4.0.0' },
-        devDependencies: { tsx: '>=4.0.0', typescript: '>=5.0.0', vitest: '>=2.0.0' },
+        scripts: {
+          start: 'tsx agent.ts',
+          test: 'tsc --noEmit --strict --target ES2022 --module NodeNext --skipLibCheck agent.ts',
+        },
+        dependencies: { 'a2a-lite': `^${getVersion()}`, express: '^5.1.0' },
+        devDependencies: { '@types/node': '^22.0.0', tsx: '^4.0.0', typescript: '^5.5.0' },
       },
       null,
       2,
@@ -158,8 +160,8 @@ async function cmdInspect(url: string): Promise<void> {
   console.log(`|  Capabilities: ${capList}`);
   console.log(`|`);
   console.log(`|  Skills:`);
-  for (const skill of (card.skills as any[]) ?? []) {
-    const tags = skill.tags?.length ? ` [${skill.tags.join(', ')}]` : '';
+  for (const skill of card.skills) {
+    const tags = Array.isArray(skill.tags) && skill.tags.length ? ` [${skill.tags.join(', ')}]` : '';
     console.log(`|    - ${skill.name}: ${skill.description ?? '-'}${tags}`);
   }
   console.log(`+--`);
@@ -177,7 +179,7 @@ async function cmdInfo(url: string): Promise<void> {
   console.log(`Description: ${agentDesc}`);
   console.log(`URL: ${agentUrl}`);
 
-  const skills = (card.skills as any[]) ?? [];
+  const skills = card.skills;
   if (skills.length) {
     console.log('');
     console.log('Skills:');
@@ -187,9 +189,15 @@ async function cmdInfo(url: string): Promise<void> {
       console.log(`  ${skillName}`);
       console.log(`    Description: ${skillDesc}`);
 
-      const inputSchema = skill.inputSchema ?? {};
-      const properties = inputSchema.properties ?? {};
-      const requiredParams: string[] = inputSchema.required ?? [];
+      const inputSchema = z
+        .object({
+          properties: z.record(z.string(), z.object({ type: z.unknown().optional() })).optional(),
+          required: z.array(z.string()).optional(),
+        })
+        .safeParse(skill.inputSchema);
+      if (!inputSchema.success) continue;
+      const properties = inputSchema.data.properties ?? {};
+      const requiredParams = inputSchema.data.required ?? [];
 
       const paramNames = Object.keys(properties);
       if (paramNames.length) {

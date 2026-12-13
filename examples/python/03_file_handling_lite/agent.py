@@ -1,10 +1,10 @@
 """
 File Handling Agent - A2A Lite Implementation
 
-Demonstrates file upload processing using A2A Lite's FilePart abstraction.
+Send the skill name in a text part and the upload in a separate raw part.
+Lite binds that part to the skill's single FilePart parameter.
 """
 
-import base64
 from a2a_lite import Agent, FilePart
 
 agent = Agent(
@@ -26,8 +26,8 @@ async def analyze(file: FilePart) -> dict:
         File statistics (size, word count, line count)
     """
     # Read file content
-    content = await file.read_text()
     data = await file.read_bytes()
+    content = data.decode("utf-8")
     
     # Calculate statistics
     lines = content.split('\n')

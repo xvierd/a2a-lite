@@ -135,7 +135,7 @@ describe('Artifact', () => {
     artifact.addText('Hello');
 
     expect(artifact.parts).toHaveLength(1);
-    expect((artifact.parts[0] as any).text).toBe('Hello');
+    expect(artifact.parts[0]).toMatchObject({ type: 'text', text: 'Hello' });
   });
 
   it('should add file', () => {
@@ -144,7 +144,7 @@ describe('Artifact', () => {
     artifact.addFile(file);
 
     expect(artifact.parts).toHaveLength(1);
-    expect((artifact.parts[0] as any).name).toBe('test.txt');
+    expect(artifact.parts[0]).toMatchObject({ type: 'file', name: 'test.txt' });
   });
 
   it('should add data', () => {
@@ -152,7 +152,7 @@ describe('Artifact', () => {
     artifact.addData({ key: 'value' });
 
     expect(artifact.parts).toHaveLength(1);
-    expect((artifact.parts[0] as any).data).toEqual({ key: 'value' });
+    expect(artifact.parts[0]).toMatchObject({ type: 'data', data: { key: 'value' } });
   });
 
   it('should support chaining', () => {
@@ -169,7 +169,7 @@ describe('Artifact', () => {
 
     expect(a2a.name).toBe('report');
     expect(a2a.description).toBe('Test');
-    expect(a2a.parts as any[]).toHaveLength(1);
+    expect(a2a.parts).toEqual([{ text: 'Hello' }]);
   });
 });
 
@@ -177,7 +177,7 @@ describe('parsePart', () => {
   it('should parse text part', () => {
     const part = parsePart({ text: 'Hello' });
     expect(part.type).toBe('text');
-    expect((part as any).text).toBe('Hello');
+    expect(part).toHaveProperty('text', 'Hello');
   });
 
   it('should parse raw file part', () => {
@@ -192,7 +192,7 @@ describe('parsePart', () => {
   it('should parse url file part', () => {
     const part = parsePart({ url: 'https://example.com/f.txt', filename: 'f.txt' });
     expect(part.type).toBe('file');
-    expect((part as any).isUri).toBe(true);
+    expect(part).toHaveProperty('isUri', true);
   });
 
   it('should parse data part', () => {

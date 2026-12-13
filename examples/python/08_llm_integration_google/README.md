@@ -1,21 +1,13 @@
-# LLM Integration - Google A2A SDK (REAL API)
+# LLM integration with the official A2A SDK
 
-> **Agent powered by REAL OpenAI/Anthropic APIs with conversation memory and tool calling.**
-
-This example demonstrates a demonstration agent using the official Google A2A Python SDK with real LLM integration. It supports:
-
-- ✅ **Real OpenAI API** (GPT-4, GPT-3.5)
-- ✅ **Real Anthropic API** (Claude 3)
-- ✅ **Conversation memory** (session-based)
-- ✅ **Tool calling** (calculator, weather, time, search)
-- ✅ **Multi-turn conversations**
+Start with the `info` and `clear_memory` skills. Both work without credentials. Enable chat to try conversation memory and tool calls with OpenAI or Anthropic. The weather tool returns sample data.
 
 ---
 
 ## 📋 Requirements
 
-- Python 3.9+
-- OpenAI API Key OR Anthropic API Key
+- Python 3.10+
+- A provider API key for chat only
 
 ---
 
@@ -29,20 +21,24 @@ cd examples/python/08_llm_integration_google
 pip install -r requirements.txt
 ```
 
-### 2. Set API Keys
+### 2. Configure chat (optional)
+
+Choose one provider and a model available to your account. Chat calls may incur charges.
 
 ```bash
 # For OpenAI
-export OPENAI_API_KEY="sk-..."
+export LLM_PROVIDER=openai
+export OPENAI_API_KEY="your-key"
 
 # OR for Anthropic
-export ANTHROPIC_API_KEY="sk-ant-..."
+export LLM_PROVIDER=anthropic
+export ANTHROPIC_API_KEY="your-key"
 ```
 
-Optional configuration:
+Set the model for your chosen provider.
+
 ```bash
-export LLM_PROVIDER="openai"  # or "anthropic"
-export LLM_MODEL="gpt-4"      # or "claude-3-sonnet-20240229"
+export LLM_MODEL="your-model-id"
 ```
 
 ### 3. Run the Agent
@@ -119,7 +115,7 @@ curl -X POST http://localhost:8792/ \
   }'
 ```
 
-The LLM will automatically call the `calculator` tool and return the result.
+The model can choose to use the `calculator` tool. The tool accepts numeric arithmetic, parentheses and a small set of math functions such as `sqrt`.
 
 ### Test 4: Memory Test (Multi-turn)
 
@@ -234,24 +230,6 @@ The LLM can call these tools:
 | `get_weather` | Mock weather data for cities |
 | `get_current_time` | Current date and time |
 | `search_knowledge` | Search knowledge base |
-
----
-
-## 🔌 Using Different Models
-
-### OpenAI
-
-```bash
-export LLM_PROVIDER=openai
-export LLM_MODEL=gpt-4           # or gpt-4-turbo, gpt-3.5-turbo
-```
-
-### Anthropic
-
-```bash
-export LLM_PROVIDER=anthropic
-export LLM_MODEL=claude-3-opus-20240229    # or claude-3-sonnet, claude-3-haiku
-```
 
 ---
 

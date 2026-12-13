@@ -1,6 +1,6 @@
 [project]
 name = "a2a-lite"
-version = "1.3.0"
+version = "1.4.0"
 description = "Simplified wrapper for Google's A2A Protocol SDK"
 readme = "README.md"
 license = "MIT"
@@ -22,6 +22,7 @@ classifiers = [
 ]
 dependencies = [
     "a2a-sdk[http-server]>=1.2.2,<2.0",
+    "anyio>=4",
     "pydantic>=2.0",
     "typer>=0.9.0",
     "rich>=13.0",
@@ -84,6 +85,24 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/a2a_lite"]
 
+[tool.hatch.build.targets.sdist]
+# Build from source files even when local tooling and live demos have run.
+include = [
+    "/src/a2a_lite/**/*.py",
+    "/tests/**/*.py",
+    "/examples/**/*.py",
+    "/examples/**/*.md",
+    "/examples/live_demos/Makefile",
+    "/examples/live_demos/static/*.html",
+    "/examples/live_demos/static/*.js",
+    "/examples/live_demos/static/*.css",
+    "/docs/**/*.md",
+    "/mkdocs.yml",
+    "/README.md",
+    "/uv.lock",
+]
+exclude = ["**/build/**", "**/.venv/**", "**/__pycache__/**"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py310"
@@ -112,7 +131,6 @@ source = ["a2a_lite"]
 branch = true
 omit = [
     "*/llm.py",
-    "*/router.py",
     "*/cli.py",
 ]
 
@@ -134,6 +152,7 @@ exclude_lines = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [dependency-groups]

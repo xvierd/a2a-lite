@@ -191,6 +191,7 @@ class DatabaseBackend:
         self._worker = None
         self._client = None
         self._closed = False
+        self._closing = None
         self.last_dispatch_error = False
 
     def _encrypt(self, payload):
@@ -592,16 +593,39 @@ class DatabaseBackend:
             return len(ids)
 
     async def close(self, timeout=10.0):
-        if self._closed:
-            return 0
-        self._closed = True
-        uncooperative, revoked = await self.recovery.close(timeout)
-        if self._worker:
-            self._worker.cancel()
-            _, pending = await asyncio.wait({self._worker}, timeout=timeout)
-            uncooperative += len(pending)
-        if self._client:
-            await self._client.aclose()
-        if revoked:
+        """Bound the caller's wait without cancelling an in-flight revocation."""
+
+        def report_failure(task):
+            # The runtime may have stopped waiting. Never log raw database errors.
+            if task.cancelled() or task.exception() is not None:
+                logger.warning("Persistence shutdown failed. Lease revocation or pool disposal may be incomplete")
+
+        if self._closing is None:
+            self._closed = True
+            # Cap the initial revocation wait, recovery cancellation and
+            # callback cancellation separately, leaving room for disposal.
+            self._closing = asyncio.create_task(self._finish_close(timeout / 4))
+            self._closing.add_done_callback(report_failure)
+
+        done, _ = await asyncio.wait({self._closing}, timeout=timeout)
+        if done:
+            return self._closing.result()
+        logger.warning("Persistence shutdown timed out. Lease revocation may still be pending")
+        return 1
+
+    async def _finish_close(self, timeout):
+        recovery = asyncio.create_task(self.recovery.close(timeout))
+        pending = set()
+        try:
+            if self._worker:
+                self._worker.cancel()
+                _, pending = await asyncio.wait({self._worker}, timeout=timeout)
+            if self._client:
+                await self._client.aclose()
+        finally:
+            uncooperative, revoked = await recovery
+            if not revoked:
+                await self.recovery.revocation
+                uncooperative -= 1  # No longer pending after the commit.
             await self.engine.dispose()
-        return uncooperative
+        return uncooperative + len(pending)

@@ -22,6 +22,7 @@ Optionally sign payloads:
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 
 from a2a.server.tasks import InMemoryTaskStore
@@ -111,10 +112,11 @@ async def slow_sum(a: int, b: int, delay: float = 1.0) -> dict:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
+    if not WEBHOOK_URL:
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
     notifier_type = "WebhookPushNotifier" if WEBHOOK_URL else "LogPushNotifier"
     print(f"Push notifier : {notifier_type}")
     if WEBHOOK_URL:
-        print(f"Webhook URL   : {WEBHOOK_URL}")
         print(f"Signed        : {'yes' if WEBHOOK_SECRET else 'no'}")
     print(f"TaskStore     : {type(protocol_store).__name__}")
     print()

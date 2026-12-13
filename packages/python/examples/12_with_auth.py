@@ -1,11 +1,14 @@
-"""
+r"""
 Example: Authentication (optional).
 
-Add auth when you need it - skip it when you don't.
-
 Run: python examples/12_with_auth.py
-Test: curl -H "X-API-Key: secret-key" http://localhost:8787/...
+Try this request with and without the X-API-Key header:
+
+curl http://localhost:8787/message:send -H 'A2A-Version: 1.0' \
+  -H 'X-API-Key: secret-key' \
+  --json '{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"text":"{\"skill\":\"public_info\"}"}]}}'
 """
+
 from a2a_lite import Agent, APIKeyAuth
 
 # Simple API key auth
@@ -35,7 +38,6 @@ async def get_secrets() -> dict:
 
 
 if __name__ == "__main__":
-    print("Test with: curl -H 'X-API-Key: secret-key' http://localhost:8787/")
     agent.run(port=8787)
 
 

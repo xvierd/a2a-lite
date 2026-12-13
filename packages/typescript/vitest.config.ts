@@ -11,8 +11,7 @@ export default defineConfig({
       exclude: [
         'src/cli.ts',
         'src/llm.ts',
-        'src/router.ts',
-        // type-only / re-export barrels and the unused legacy mcp entry
+        // Type-only and re-export barrels
         'src/types.ts',
         'src/mcp.ts',
         'node_modules/**',

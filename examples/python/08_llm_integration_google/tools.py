@@ -5,8 +5,10 @@ Tools that the LLM can call to perform actions.
 Compatible with OpenAI Function Calling and Anthropic Tools.
 """
 
+import ast
 import json
 import math
+import operator
 from typing import Dict, Any, Callable, List
 from datetime import datetime
 
@@ -89,27 +91,42 @@ tools = ToolRegistry()
     }
 )
 def calculator(expression: str) -> str:
-    """Safely evaluate a mathematical expression."""
+    """Evaluate only numbers and the arithmetic operations listed here."""
+    operations = {
+        ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+        ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod, ast.Pow: math.pow,
+    }
+    functions = {
+        "abs": abs, "max": max, "min": min, "pow": math.pow, "round": round,
+        "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
+    }
+    constants = {"pi": math.pi, "e": math.e}
+
+    def calculate(node):
+        match node:
+            case ast.Constant(value=value) if type(value) in (int, float):
+                return value
+            case ast.Name(id=name) if name in constants:
+                return constants[name]
+            case ast.UnaryOp(op=ast.USub(), operand=value):
+                return -calculate(value)
+            case ast.UnaryOp(op=ast.UAdd(), operand=value):
+                return calculate(value)
+            case ast.BinOp(left=left, op=op, right=right) if type(op) in operations:
+                return operations[type(op)](calculate(left), calculate(right))
+            case ast.Call(func=ast.Name(id=name), args=args, keywords=[]) if name in functions:
+                return functions[name](*(calculate(arg) for arg in args))
+            case _:
+                raise ValueError("Unsupported arithmetic expression")
+
     try:
-        # Only allow safe operations
-        allowed_names = {
-            "abs": abs,
-            "max": max,
-            "min": min,
-            "pow": pow,
-            "round": round,
-            "sqrt": math.sqrt,
-            "sin": math.sin,
-            "cos": math.cos,
-            "tan": math.tan,
-            "pi": math.pi,
-            "e": math.e
-        }
-        
-        result = eval(expression, {"__builtins__": {}}, allowed_names)
+        if len(expression) > 256:
+            raise ValueError("Expression too long")
+        result = calculate(ast.parse(expression.strip(), mode="eval").body)
         return f"Result: {result}"
-    except Exception as e:
-        return f"Error: {str(e)}"
+    except (ArithmeticError, SyntaxError, TypeError, ValueError) as error:
+        return f"Error: {error}"
 
 
 @tools.register(

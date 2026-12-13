@@ -1,6 +1,6 @@
 # Publishing A2A Lite
 
-The 1.3.0 release targets PyPI and npm. Package versions are independent of the A2A wire version, which remains `1.0`. [1.3.0 release evidence](../tests/evidence/2026-11-20-1.3.0/README.md)
+The 1.4.0 candidate targets PyPI and npm. The A2A wire version remains `1.0`. [Local qualification](../tests/evidence/2026-12-13-1.4.0/README.md) · [Migration notes](../MIGRATION.md)
 
 ## Validate a release candidate
 
