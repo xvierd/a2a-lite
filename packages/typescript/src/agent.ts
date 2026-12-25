@@ -20,7 +20,7 @@ import { AgentCard } from '@a2a-js/sdk';
 import type { AgentSkill, AgentCapabilities, AgentInterface, SecurityScheme, SecurityRequirement } from '@a2a-js/sdk';
 
 import { boundedTaskStore } from './bounded-task-store.js';
-import { RuntimeControl, startRuntime, type AgentRuntime } from './runtime.js';
+import { baseUrl, RuntimeControl, startRuntime, type AgentRuntime } from './runtime.js';
 import { LiteAgentExecutor } from './executor.js';
 import type {
   AgentConfig,
@@ -35,7 +35,7 @@ import type {
 } from './types.js';
 import { type PushNotifier, TaskPushRegistry } from './push-notifications.js';
 import { InMemoryTaskStore as LiteTaskStore } from './tasks.js';
-import { NoAuth } from './auth.js';
+import { allowsAnonymous, NoAuth } from './auth.js';
 import { createHttpAuthentication } from './http-auth.js';
 import { authorizedHandler } from './authorization.js';
 import { ProtocolPushStore, ProtocolPushSender } from './protocol-push.js';
@@ -327,7 +327,7 @@ export class Agent {
       securityRequirements: [],
     }));
 
-    const url = this.url ?? `http://${host}:${port}`;
+    const url = this.url ?? baseUrl(host, port);
 
     const supportedInterfaces: AgentInterface[] = [
       { url, protocolBinding: 'JSONRPC', protocolVersion: '1.0', tenant: '' },
@@ -449,7 +449,7 @@ export class Agent {
   buildApp(host = 'localhost', port = 8787): Express {
     const app = express();
     const profile = this.config.profile ?? 'learning';
-    if (profile !== 'learning' && (this.auth instanceof NoAuth || this.auth.getScheme().anonymous === true))
+    if (profile !== 'learning' && allowsAnonymous(this.auth))
       throw new Error('Authenticated profiles require an authentication provider without anonymous fallback.');
     if (profile === 'durable' && !this.config.persistence?.durable)
       throw new Error('Durable profile requires configured persistent protocol stores.');
@@ -623,7 +623,7 @@ export class Agent {
   async start(options: { host?: string; port?: number; logLevel?: string } = {}): Promise<AgentRuntime> {
     if (this.starting || this.running) throw new Error('Agent already started');
     this.starting = true;
-    const { host = '0.0.0.0', port = 8787 } = options;
+    const { host = '127.0.0.1', port = 8787 } = options;
     let app: Express | undefined;
     let closed = false;
     const closeResources = async () => {
@@ -642,7 +642,15 @@ export class Agent {
       if (this.config.persistence && !(await this.config.persistence.ready()))
         throw new Error('Protocol storage is not ready; apply SDK migrations before startup.');
       for (const hook of this.onStartupHooks) await hook();
-      const runtime = await startRuntime(app, host, port, app.locals.a2aControl as RuntimeControl, closeResources);
+      const runtime = await startRuntime(
+        app,
+        host,
+        port,
+        app.locals.a2aControl as RuntimeControl,
+        closeResources,
+        this.name,
+        [{ path: '', auth: this.auth }],
+      );
       if (port === 0 && !this.url)
         for (const endpoint of (app.locals.a2aCard as AgentCard).supportedInterfaces) endpoint.url = runtime.url;
       this.config.persistence?.start?.();
@@ -658,9 +666,7 @@ export class Agent {
 
   /** Start a managed runtime. CLI callers may install their own signal handlers. */
   async run(options: { host?: string; port?: number; logLevel?: string } = {}): Promise<AgentRuntime> {
-    const runtime = await this.start(options);
-    console.log(`A2A Lite ${this.name} listening at ${runtime.url}`);
-    return runtime;
+    return this.start(options);
   }
 
   /**

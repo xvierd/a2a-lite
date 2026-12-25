@@ -16,7 +16,7 @@
 
 A2A Lite ofrece una API basada en decoradores para experimentar con **A2A 1.0** usando los SDK oficiales de Python y TypeScript. A2A nació en Google y hoy está alojado en la Linux Foundation. La especificación y los SDK oficiales son la referencia para el protocolo y las integraciones en producción. [Proyecto A2A](https://a2a-protocol.org/) · [Especificación A2A 1.0.1](https://a2a-protocol.org/v1.0.1/specification/) · [SDK Python](https://github.com/a2aproject/a2a-python) · [SDK TypeScript](https://github.com/a2aproject/a2a-js)
 
-> **A2A Lite 1.4.0** mantiene las pausas y los errores de las tareas, entrega cada resultado una sola vez y conserva los archivos y datos como partes nativas. Los clientes Lite usan JSON-RPC y ambos servidores también ofrecen HTTP+JSON. [Guía de migración](MIGRATION.md)
+> **A2A Lite 1.4.1** inicia los agentes y routers en la interfaz local por defecto. Para servir a otros equipos, elegí la dirección de escucha y configurá la autenticación. [Guía de migración](MIGRATION.md)
 
 > Los SDK de referencia son `a2a-sdk 1.4.1` y `@a2a-js/sdk 1.3.0`. Las tarjetas y la cabecera `A2A-Version` usan `1.0`.
 

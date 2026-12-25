@@ -44,7 +44,7 @@ Use `PORT=8800` on the negotiation or procurement command to select another port
 pip install "a2a-sdk[http-server]>=1.2.2,<2.0"
 ```
 
-The HTTP server examples require the `http-server` extra.
+The HTTP server examples require the `http-server` extra. Each official SDK example listens on `127.0.0.1`. Set `PORT` to change the port used by its listener and its agent card.
 
 - [PyPI package](https://pypi.org/project/a2a-sdk/)
 - [Python SDK repository](https://github.com/a2aproject/a2a-python)

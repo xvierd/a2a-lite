@@ -857,7 +857,7 @@ uv run --extra dev pytest tests/
 
 ```bash
 docker compose up --build
-# Agent available at http://localhost:8787
+# Agent available on the Docker host at http://127.0.0.1:8787
 ```
 
 The project resolves the `a2a-lite` requirement in `pyproject.toml` from PyPI. {docker_source}
@@ -887,7 +887,7 @@ COPY vendor/ ./vendor/
 RUN pip install --no-cache-dir ./vendor/a2a-lite
 
 EXPOSE 8787
-CMD ["a2a-lite", "serve", "agent.py", "--port", "8787"]
+CMD ["a2a-lite", "serve", "agent.py", "--host", "0.0.0.0", "--port", "8787"]
 """
     else:
         dockerfile = f"""FROM python:3.12-slim
@@ -898,7 +898,7 @@ COPY agent.py .
 RUN pip install --no-cache-dir "a2a-lite>={__version__},<2"
 
 EXPOSE 8787
-CMD ["a2a-lite", "serve", "agent.py", "--port", "8787"]
+CMD ["a2a-lite", "serve", "agent.py", "--host", "0.0.0.0", "--port", "8787"]
 """
 
     (project_path / "Dockerfile").write_text(dockerfile)
@@ -908,7 +908,7 @@ CMD ["a2a-lite", "serve", "agent.py", "--port", "8787"]
   agent:
     build: .
     ports:
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
 """
     )
 
@@ -944,6 +944,7 @@ CMD ["a2a-lite", "serve", "agent.py", "--port", "8787"]
 def serve(
     file: Path = typer.Argument(..., help="Python file containing the agent"),
     port: int = typer.Option(8787, help="Port to run on"),
+    host: str = typer.Option("127.0.0.1", help="Address to listen on"),
 ):
     """
     Run an agent from a Python file.
@@ -980,7 +981,7 @@ def serve(
         raise typer.Exit(1)
 
     agent = module.agent
-    agent.run(port=port)
+    agent.run(host=host, port=port)
 
 
 @app.command()

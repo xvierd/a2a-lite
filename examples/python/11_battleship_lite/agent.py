@@ -38,6 +38,7 @@ from game import Board
 from strategy import make_strategy
 
 STATIC_DIR = Path(__file__).parent / "static"
+LOOPBACK_HOST = "127.0.0.1"
 
 
 class BattleshipAgent:
@@ -148,11 +149,10 @@ def build_agent_from_env() -> BattleshipAgent:
     port = int(os.environ.get("BATTLESHIP_PORT", "8790"))
     strategy = os.environ.get("BATTLESHIP_STRATEGY", "hunter")
     name = "Captain Gemini" if strategy == "gemini" else "Captain A2A"
-    display_host = "127.0.0.1" if strategy == "gemini" else "localhost"
     return BattleshipAgent(
         name=os.environ.get("BATTLESHIP_NAME", name),
         strategy=strategy,
-        url=f"http://{display_host}:{port}",
+        url=f"http://{LOOPBACK_HOST}:{port}",
     )
 
 
@@ -175,5 +175,4 @@ if __name__ == "__main__":
 
     # agent.run() cannot serve extra routes, so we build the app manually
     # and wrap it to serve the UI on GET /. A2A traffic is untouched.
-    host = "127.0.0.1" if bs.strategy_name == "gemini" else "0.0.0.0"
-    uvicorn.run(with_ui(bs.get_app()), host=host, port=port, log_level="info")
+    uvicorn.run(with_ui(bs.get_app()), host=LOOPBACK_HOST, port=port, log_level="info")

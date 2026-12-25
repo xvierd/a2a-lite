@@ -288,7 +288,7 @@ const agent = new Agent({
 ### Python
 ```python
 agent.run(
-    host="0.0.0.0",          # Default
+    host="127.0.0.1",        # Default
     port=8787,               # Default
     log_level="info",        # Logging
 )
@@ -297,7 +297,7 @@ agent.run(
 ### TypeScript
 ```typescript
 agent.run({
-  host: '0.0.0.0',          // Default
+  host: '127.0.0.1',        // Default
   port: 8787,               // Default
 });
 ```

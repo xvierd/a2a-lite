@@ -57,7 +57,9 @@ from auth import (
 )
 from skills import execute_skill
 
-AGENT_URL = "http://localhost:8790/"
+HOST = "127.0.0.1"
+PORT = int(os.getenv("PORT", "8790"))
+AGENT_URL = f"http://{HOST}:{PORT}/"
 
 
 # =============================================================================
@@ -228,12 +230,12 @@ def main():
     print("  - admin_only:    Requires admin permission")
     print("  - public_info:   No auth required")
     print("-" * 70)
-    print("Agent Card: http://localhost:8790/.well-known/agent-card.json")
-    print("A2A Endpoint: POST http://localhost:8790/ (JSON-RPC SendMessage)")
+    print(f"Agent Card: {AGENT_URL}.well-known/agent-card.json")
+    print(f"A2A Endpoint: POST {AGENT_URL} (JSON-RPC SendMessage)")
     print("=" * 70)
     print()
     print("Example request:")
-    print('  curl -X POST http://localhost:8790/ \\')
+    print(f'  curl -X POST {AGENT_URL} \\')
     print('    -H "Content-Type: application/json" \\')
     print('    -H "A2A-Version: 1.0" \\')
     print('    -H "X-API-Key: secret-key-123" \\')
@@ -241,8 +243,7 @@ def main():
     print()
 
     app = create_app()
-    port = int(os.getenv("PORT", "8790"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=HOST, port=PORT)
 
 
 if __name__ == "__main__":

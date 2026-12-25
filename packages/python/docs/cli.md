@@ -52,7 +52,7 @@ a2a-lite init my-agent --path /custom/path
 **Generated files:**
 
 - `agent.py` — Agent with example skills (`hello`, `echo`)
-- `pyproject.toml` — Dependencies (`a2a-lite>=1.4.0,<2`)
+- `pyproject.toml` — Dependencies (`a2a-lite>=1.4.1,<2`)
 - `README.md` — Getting started
 - `tests/test_agent.py` — Unit tests with `AgentTestClient`
 - `.gitignore` — Python ignores
@@ -76,7 +76,7 @@ a2a-lite create my-agent --path /tmp/my-agent
 **Generated files (in addition to `init`):**
 
 - `Dockerfile` — `python:3.12-slim`, installs a2a-lite, exposes `8787`
-- `docker-compose.yml` — maps `8787:8787`
+- `docker-compose.yml` — publishes the container port on the Docker host at `127.0.0.1:8787`
 - `vendor/a2a-lite/` — only when the CLI can locate a local package source
 
 ```bash
@@ -102,6 +102,7 @@ a2a-lite serve agent.py --port 9000
 | Argument / option | Description |
 |-------------------|-------------|
 | `FILE` | Python file that defines an `agent` variable of type `Agent` (required) |
+| `--host TEXT` | Bind address (default: `127.0.0.1`). Use `0.0.0.0` to listen on all IPv4 interfaces. |
 | `--port INTEGER` | Listen port (default: `8787`) |
 
 The file must expose a top-level `agent` instance:

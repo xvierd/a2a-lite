@@ -49,12 +49,12 @@ jobs:
         # Threshold is [tool.coverage.report] fail_under in pyproject.toml
         run: pytest tests/ -v --cov=a2a_lite --cov-report=term-missing
 
-      - name: Exercise Lite examples in independent interpreters
+      - name: Exercise Python examples in independent interpreters
         if: matrix.python-version == '3.12'
         working-directory: .
         run: |
           # Examples intentionally reuse module names such as agent and main.
-          for example in examples/python/*_lite/test_*.py; do
+          for example in examples/python/test_sdk_listeners.py examples/python/*_lite/test_*.py; do
             python -m pytest -q "$example"
           done
 

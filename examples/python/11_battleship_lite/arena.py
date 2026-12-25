@@ -34,7 +34,7 @@ from typing import Any
 from uuid import uuid4
 
 import uvicorn
-from agent import BattleshipAgent
+from agent import LOOPBACK_HOST, BattleshipAgent
 from game import SIZE
 
 # async (player_name, skill, params) -> result dict
@@ -315,13 +315,12 @@ async def run_arena() -> None:
         runtime_b = await stack.enter_async_context(await player_b.agent.start(port=port_b))
         print(f"{name_a} ({strategy_a}): {runtime_a.url}", flush=True)
         print(f"{name_b} ({strategy_b}): {runtime_b.url}", flush=True)
-        print(f"Spectator URL: http://localhost:{port_arena}/?mode=arena", flush=True)
+        print(f"Spectator URL: http://{LOOPBACK_HOST}:{port_arena}/?mode=arena", flush=True)
 
         caller, agents = await make_a2a_caller({name_a: runtime_a.url, name_b: runtime_b.url})
         engine = ArenaEngine(caller, players=(name_a, name_b), max_turns=max_turns, delay=0.4, agents=agents)
         app = build_spectator_app(ArenaManager(engine), static_dir)
-        host = "127.0.0.1" if "gemini" in (strategy_a, strategy_b) else "0.0.0.0"
-        server = uvicorn.Server(uvicorn.Config(app, host=host, port=port_arena, log_level="info"))
+        server = uvicorn.Server(uvicorn.Config(app, host=LOOPBACK_HOST, port=port_arena, log_level="info"))
         await server.serve()
 
 

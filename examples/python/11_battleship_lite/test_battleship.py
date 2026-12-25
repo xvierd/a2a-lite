@@ -13,20 +13,59 @@ Run from the repo root with the package venv:
 
 import asyncio
 import random
+import runpy
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from a2a_lite import AgentTestClient, AsyncAgentTestClient  # noqa: E402
+from a2a_lite import Agent, AgentTestClient, AsyncAgentTestClient  # noqa: E402
 from agent import BattleshipAgent  # noqa: E402
-from arena import ArenaEngine, ArenaManager, build_spectator_app  # noqa: E402
+from arena import ArenaEngine, ArenaManager, build_spectator_app, run_arena  # noqa: E402
 from game import FLEET, Board  # noqa: E402
 from gemini_strategy import GeminiStrategy  # noqa: E402
 from strategy import HunterStrategy, RandomStrategy  # noqa: E402
+
+
+@pytest.mark.parametrize("strategy", ["hunter", "random", "gemini"])
+def test_standalone_listener(strategy, monkeypatch, capsys):
+    monkeypatch.setenv("BATTLESHIP_PORT", "9050")
+    monkeypatch.setenv("BATTLESHIP_STRATEGY", strategy)
+    monkeypatch.setattr(GeminiStrategy, "from_env", classmethod(lambda cls, rng: cls(rng, "test")))
+    with patch("uvicorn.run") as serve:
+        runpy.run_path(str(Path(__file__).with_name("agent.py")), run_name="__main__")
+    assert serve.call_args.kwargs["host"] == "127.0.0.1"
+    assert serve.call_args.kwargs["port"] == 9050
+    assert "http://127.0.0.1:9050/.well-known/agent-card.json" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strategy", ["hunter", "gemini"])
+async def test_spectator_listener(strategy, monkeypatch, capsys):
+    @asynccontextmanager
+    async def runtime(port):
+        yield SimpleNamespace(url=f"http://127.0.0.1:{port}")
+
+    async def start(agent, *, port):
+        return runtime(port)
+
+    monkeypatch.setattr(Agent, "start", start)
+    monkeypatch.setattr("arena.make_a2a_caller", AsyncMock(return_value=(AsyncMock(), {})))
+    monkeypatch.setattr(GeminiStrategy, "from_env", classmethod(lambda cls, rng: cls(rng, "test")))
+    monkeypatch.setenv("ARENA_PORT", "9051")
+    monkeypatch.setenv("ARENA_STRATEGY_A", strategy)
+    monkeypatch.setenv("ARENA_STRATEGY_B", "random")
+    with patch("uvicorn.Server.serve", autospec=True) as serve:
+        await run_arena()
+    config = serve.call_args.args[0].config
+    assert (config.host, config.port) == ("127.0.0.1", 9051)
+    assert "http://127.0.0.1:9051/?mode=arena" in capsys.readouterr().out
 
 
 # ----------------------------------------------------------------------

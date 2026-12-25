@@ -61,7 +61,9 @@ from tools import tools as default_tool_registry, handle_tool_calls
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai")
 LLM_MODEL = os.getenv("LLM_MODEL", None)
 
-AGENT_URL = "http://localhost:8792/"
+HOST = "127.0.0.1"
+PORT = int(os.getenv("PORT", "8792"))
+AGENT_URL = f"http://{HOST}:{PORT}/"
 
 
 # Create Agent Card with LLM capabilities
@@ -362,15 +364,14 @@ def main():
     print("Configuration:")
     print(f"  Provider: {LLM_PROVIDER}")
     print(f"  Model: {LLM_MODEL or 'default'}")
-    print(f"  Port: 8792")
+    print(f"  Port: {PORT}")
     print("-" * 70)
-    print("Starting server on http://localhost:8792")
-    print("Agent card: http://localhost:8792/.well-known/agent-card.json")
+    print(f"Starting server on {AGENT_URL}")
+    print(f"Agent card: {AGENT_URL}.well-known/agent-card.json")
     print("=" * 70)
 
     app = create_app()
-    port = int(os.getenv("PORT", "8792"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=HOST, port=PORT)
 
 
 if __name__ == "__main__":

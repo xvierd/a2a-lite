@@ -3,6 +3,7 @@ Tests for the CLI module.
 """
 
 import json
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -17,7 +18,7 @@ class TestVersion:
     def test_version_command(self):
         result = runner.invoke(app, ["version"])
         assert result.exit_code == 0
-        assert "A2A Lite v1.4.0" in result.stdout
+        assert "A2A Lite v1.4.1" in result.stdout
 
 
 class TestInit:
@@ -99,7 +100,23 @@ class TestInit:
 
         content = (project_dir / "pyproject.toml").read_text()
         assert "pytest" in content
-        assert "a2a-lite>=1.4.0,<2" in content
+        assert "a2a-lite>=1.4.1,<2" in content
+
+
+class TestServe:
+    @pytest.mark.parametrize(
+        ("options", "host", "port"),
+        [([], "127.0.0.1", 8787), (["--host", "0.0.0.0", "--port", "9000"], "0.0.0.0", 9000)],
+    )
+    def test_serve_bind_address(self, tmp_path, options, host, port):
+        agent_file = tmp_path / "agent.py"
+        agent_file.write_text('from a2a_lite import Agent\nagent = Agent(name="Demo", description="Test")\n')
+
+        with patch("a2a_lite.Agent.run") as run:
+            result = runner.invoke(app, ["serve", str(agent_file), *options])
+
+        assert result.exit_code == 0, result.exception
+        run.assert_called_once_with(host=host, port=port)
 
 
 class TestInspect:
@@ -307,13 +324,14 @@ class TestCreate:
         dockerfile = (project_dir / "Dockerfile").read_text()
         assert "python:3.12-slim" in dockerfile
         assert "EXPOSE 8787" in dockerfile
-        assert 'RUN pip install --no-cache-dir "a2a-lite>=1.4.0,<2"' in dockerfile
+        assert 'CMD ["a2a-lite", "serve", "agent.py", "--host", "0.0.0.0", "--port", "8787"]' in dockerfile
+        assert 'RUN pip install --no-cache-dir "a2a-lite>=1.4.1,<2"' in dockerfile
         readme = (project_dir / "README.md").read_text()
         assert "Docker installs the published `a2a-lite` package from PyPI." in readme
         assert "uv run --extra dev pytest tests/" in readme
 
         compose = (project_dir / "docker-compose.yml").read_text()
-        assert "8787:8787" in compose
+        assert '"127.0.0.1:8787:8787"' in compose
 
     def test_create_vendors_local_source(self, tmp_path, monkeypatch):
         """When a2a-lite runs from a local checkout, create vendors it for Docker."""
@@ -332,12 +350,13 @@ class TestCreate:
         assert "Docker installs the copy of your local checkout" in (project_dir / "README.md").read_text()
         assert "COPY vendor/ ./vendor/" in dockerfile
         assert "RUN pip install --no-cache-dir ./vendor/a2a-lite" in dockerfile
+        assert 'CMD ["a2a-lite", "serve", "agent.py", "--host", "0.0.0.0", "--port", "8787"]' in dockerfile
 
     def test_create_pyproject_dep(self, tmp_path):
         project_dir = tmp_path / "dep-agent"
         result = runner.invoke(app, ["create", "dep-agent", "--path", str(project_dir)])
         assert result.exit_code == 0
-        assert "a2a-lite>=1.4.0,<2" in (project_dir / "pyproject.toml").read_text()
+        assert "a2a-lite>=1.4.1,<2" in (project_dir / "pyproject.toml").read_text()
 
     def test_create_test_uses_test_client(self, tmp_path):
         project_dir = tmp_path / "test-agent"

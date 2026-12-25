@@ -25,6 +25,7 @@ API Endpoints:
 """
 
 import logging
+import os
 
 import uvicorn
 from starlette.applications import Starlette
@@ -53,7 +54,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-AGENT_URL = "http://localhost:8787/"
+HOST = "127.0.0.1"
+PORT = int(os.getenv("PORT", "8787"))
+AGENT_URL = f"http://{HOST}:{PORT}/"
 
 
 # =============================================================================
@@ -180,11 +183,11 @@ def main():
     print(f"  Output Modes:      {', '.join(AGENT_CARD.default_output_modes)}")
     print("-" * 70)
     print("  Endpoints:")
-    print("    Agent Card:      http://localhost:8787/.well-known/agent-card.json")
-    print("    JSON-RPC:        POST http://localhost:8787/")
-    print("    REST:            POST http://localhost:8787/message:send")
+    print(f"    Agent Card:      {AGENT_URL}.well-known/agent-card.json")
+    print(f"    JSON-RPC:        POST {AGENT_URL}")
+    print(f"    REST:            POST {AGENT_URL}message:send")
     print("=" * 70)
-    print("  Server starting on http://localhost:8787 ...")
+    print(f"  Server starting on {AGENT_URL} ...")
     print("  Press Ctrl+C to stop")
     print("=" * 70)
 
@@ -192,8 +195,8 @@ def main():
 
     uvicorn.run(
         app,
-        host="0.0.0.0",
-        port=8787,
+        host=HOST,
+        port=PORT,
         log_level="info",
         access_log=True,
     )

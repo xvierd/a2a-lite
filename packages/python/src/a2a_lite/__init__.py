@@ -70,7 +70,7 @@ WITH MULTI-AGENT (opt-in):
 
 WITH GRPC (EXPERIMENTAL, opt-in):
     # Requires: pip install a2a-lite[grpc]
-    agent.run_grpc()  # standalone gRPC server on 0.0.0.0:50051
+    agent.run_grpc()  # standalone gRPC server on 127.0.0.1:50051
 """
 
 # Core
@@ -145,7 +145,7 @@ from .runtime import ManagedRuntime, RuntimeConfig
 from .tasks import Task, TaskContext, TaskState, TaskStatus, TaskStore
 from .testing import AgentTestClient, AsyncAgentTestClient, TestResult
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"
 
 __all__ = [
     # Core

@@ -1,5 +1,8 @@
 import type { RequestHandler, Express } from 'express';
 import type { Server } from 'node:http';
+import ipaddr from 'ipaddr.js';
+import { allowsAnonymous } from './auth.js';
+import type { AuthProvider } from './types.js';
 
 export interface RuntimeLimits {
   maxConcurrentRequests?: number;
@@ -125,6 +128,23 @@ export interface AgentRuntime {
   stop(): Promise<void>;
 }
 
+function authority(host: string, port: number): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]:${port}` : `${host}:${port}`;
+}
+
+function socketHost(host: string): string {
+  const bare = host.slice(1, -1);
+  return host.startsWith('[') && host.endsWith(']') && ipaddr.IPv6.isValid(bare) ? bare : host;
+}
+
+/** Connectable URL for the card and the runtime handle. */
+export function baseUrl(host: string, port: number): string {
+  const bare = socketHost(host);
+  const wildcard =
+    !bare || bare === '0.0.0.0' || (ipaddr.IPv6.isValid(bare) && ipaddr.IPv6.parse(bare).toString() === '::');
+  return `http://${authority(wildcard ? 'localhost' : host, port)}`;
+}
+
 /** A runtime owns its listener and closes resources once; it never installs process handlers. */
 export async function startRuntime(
   app: Express,
@@ -132,11 +152,13 @@ export async function startRuntime(
   port: number,
   control: RuntimeControl,
   closeResources: () => Promise<void>,
+  name: string,
+  agents: Array<{ path: string; auth: AuthProvider }>,
 ): Promise<AgentRuntime> {
   let server: Server;
   try {
     server = await new Promise<Server>((resolve, reject) => {
-      const listener = app.listen(port, host, (error?: Error) => {
+      const listener = app.listen(port, socketHost(host), (error?: Error) => {
         if (error) reject(error);
         else resolve(listener);
       });
@@ -148,14 +170,14 @@ export async function startRuntime(
   }
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
-  const url = `http://${host.includes(':') ? `[${host}]` : host}:${actualPort}`;
+  const bindHost = typeof address === 'object' && address ? address.address : host;
   let resolveClosed!: () => void;
   const closed = new Promise<void>((resolve) => {
     resolveClosed = resolve;
   });
   let stopping: Promise<void> | undefined;
-  return {
-    url,
+  const runtime: AgentRuntime = {
+    url: baseUrl(host, actualPort),
     closed,
     get stats() {
       return control.stats;
@@ -183,4 +205,23 @@ export async function startRuntime(
       return stopping;
     },
   };
+  try {
+    const bind = authority(bindHost, actualPort);
+    console.log(`A2A Lite ${name} listening on ${bind}`);
+    const loopback = ipaddr.isValid(bindHost) && ipaddr.process(bindHost).range() === 'loopback';
+    for (const { path, auth } of agents) {
+      const anonymous = allowsAnonymous(auth);
+      const status = anonymous ? 'anonymous access allowed' : auth.constructor?.name || 'custom provider';
+      console.log(`${path || '/'} — Authentication: ${status}`);
+      if (anonymous && !loopback) {
+        console.warn(
+          `${name} accepts anonymous requests on ${bind}${path}. Configure APIKeyAuth, BearerAuth or OAuth2Auth to require credentials.`,
+        );
+      }
+    }
+  } catch (error) {
+    await runtime.stop();
+    throw error;
+  }
+  return runtime;
 }

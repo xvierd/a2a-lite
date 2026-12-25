@@ -23,7 +23,7 @@ A2A Lite provides a decorator-based API for experiments with **A2A 1.0** using t
 
 The learning profile runs locally. The authenticated and durable profiles let you explore verified identity, managed lifecycle, and persistent tasks. Supported features, deployment limits, and recovery behavior are documented in the project guides. [Feature matrix](#feature-matrix) · [Operations guide](OPERATIONS.md)
 
-> **A2A Lite 1.4.0** preserves paused tasks, delivers each task result once and carries native file and data parts through both servers. The router supports calls through its merged card and each mounted agent's card. [Migration guide](MIGRATION.md) · [Local qualification](tests/evidence/2026-12-13-1.4.0/README.md)
+> **A2A Lite 1.4.1** starts agents and routers on loopback by default. For a network deployment, choose the bind address explicitly and configure authentication. [Migration guide](MIGRATION.md)
 
 > The SDK baseline is `a2a-sdk 1.4.1` and `@a2a-js/sdk 1.3.0`. Agent cards and `A2A-Version` use `1.0`. Lite clients use JSON-RPC. Both servers also expose HTTP+JSON.
 

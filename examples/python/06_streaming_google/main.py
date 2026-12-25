@@ -40,7 +40,9 @@ from a2a.types import (
 
 from skills import chat_stream, count_stream, story_generator, progress_simulator
 
-AGENT_URL = "http://localhost:8791/"
+HOST = "127.0.0.1"
+PORT = int(os.getenv("PORT", "8791"))
+AGENT_URL = f"http://{HOST}:{PORT}/"
 
 
 # =============================================================================
@@ -248,19 +250,18 @@ def main():
         print(f"  • {skill.name}: {skill.description}")
     print("-" * 70)
     print("Endpoints:")
-    print("  • Agent Card: http://localhost:8791/.well-known/agent-card.json")
-    print("  • JSON-RPC:   http://localhost:8791/")
+    print(f"  • Agent Card: {AGENT_URL}.well-known/agent-card.json")
+    print(f"  • JSON-RPC:   {AGENT_URL}")
     print("=" * 70)
     print("\nTest with:")
-    print("""  curl -N -X POST http://localhost:8791/ \\
-    -H "Content-Type: application/json" \\
+    print(f"  curl -N -X POST {AGENT_URL} \\")
+    print("""    -H "Content-Type: application/json" \\
     -H "A2A-Version: 1.0" \\
     -H "Accept: text/event-stream" \\
     -d '{"jsonrpc":"2.0","method":"SendStreamingMessage","id":"1","params":{"message":{"role":"ROLE_USER","messageId":"m1","parts":[{"text":"{\\"skill\\":\\"chat\\",\\"params\\":{\\"message\\":\\"Hello\\"}}"}]}}}'""")
 
     app = create_app()
-    port = int(os.getenv("PORT", "8791"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=HOST, port=PORT)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ Usage:
     pip install -r requirements.txt
     python main.py
 
-The server will start on http://localhost:8789
+The server will start on http://127.0.0.1:8789
 """
 
 import json
@@ -56,7 +56,9 @@ from skills import (
     FileProcessingError,
 )
 
-AGENT_URL = "http://localhost:8789/"
+HOST = "127.0.0.1"
+PORT = int(os.getenv("PORT", "8789"))
+AGENT_URL = f"http://{HOST}:{PORT}/"
 
 
 # =============================================================================
@@ -346,10 +348,9 @@ if __name__ == "__main__":
     for skill in AGENT_CARD.skills:
         print(f"  - {skill.name}: {skill.description}")
     print()
-    print("Server running at http://localhost:8789")
-    print("Agent Card available at http://localhost:8789/.well-known/agent-card.json")
+    print(f"Server running at {AGENT_URL}")
+    print(f"Agent Card available at {AGENT_URL}.well-known/agent-card.json")
     print("=" * 60)
 
     app = create_app()
-    port = int(os.getenv("PORT", "8789"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=HOST, port=PORT)

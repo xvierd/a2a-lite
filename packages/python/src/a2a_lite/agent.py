@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from ipaddress import IPv6Address, ip_address
 from typing import Any
 
 import uvicorn
@@ -25,6 +26,7 @@ from a2a.types import (
     AgentSkill,
 )
 
+from .auth import CompositeAuth, NoAuth
 from .client import ClientConfig
 from .decorators import SkillDefinition
 from .executor import LiteAgentExecutor
@@ -45,6 +47,24 @@ def _authority_host(host: str) -> str:
 def _display_host(host: str) -> str:
     """Advertise a connectable URL for local wildcard listeners."""
     return "localhost" if host in ("0.0.0.0", "::", "[::]") else _authority_host(host)
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host.lower() in ("localhost", "localhost."):
+        return True
+    try:
+        address = ip_address(host.removeprefix("[").removesuffix("]"))
+    except ValueError:
+        return False
+    if isinstance(address, IPv6Address) and address.ipv4_mapped:
+        return address.ipv4_mapped.is_loopback
+    return address.is_loopback
+
+
+def _has_no_auth(provider: Any) -> bool:
+    if isinstance(provider, CompositeAuth):
+        return any(_has_no_auth(child) for child in provider.providers)
+    return isinstance(provider, NoAuth)
 
 
 @dataclass
@@ -113,7 +133,7 @@ class Agent:
 
     WITH GRPC (EXPERIMENTAL, opt-in):
         # Requires: pip install a2a-lite[grpc]
-        agent.run_grpc()  # serves gRPC on 0.0.0.0:50051 (standalone, no HTTP app)
+        agent.run_grpc()  # serves gRPC on 127.0.0.1:50051 (standalone, no HTTP app)
     """
 
     name: str
@@ -164,13 +184,10 @@ class Agent:
 
         # Setup optional auth
         if self.auth is None:
-            from .auth import NoAuth
-
             self._auth = NoAuth()
         else:
             self._auth = self.auth
 
-        from .auth import NoAuth
         from .runtime import RuntimeConfig
 
         self._runtime_config = self.runtime or RuntimeConfig()
@@ -566,14 +583,28 @@ class Agent:
         requirement.schemes[name]  # empty scope list
         return {name: proto_scheme}, [requirement]
 
+    def _startup_auth(self, host: str, port: int, mount: str = "") -> str:
+        if self._runtime_config.profile == "learning" and _has_no_auth(self._auth):
+            if not _is_loopback_host(host):
+                logger.warning(
+                    "%s accepts anonymous requests on %s:%d%s. Configure APIKeyAuth, BearerAuth or OAuth2Auth "
+                    "to require credentials.",
+                    self.name,
+                    _authority_host(host),
+                    port,
+                    mount,
+                )
+            return "anonymous access allowed"
+        return type(self._auth).__name__
+
     def run(  # pragma: no cover
         self,
-        host: str = "0.0.0.0",
+        host: str = "127.0.0.1",
         port: int = 8787,
         log_level: str = "info",
     ) -> None:
         """
-        Start the A2A server.
+        Start the HTTP server on loopback by default.
 
         Simple:
             agent.run()
@@ -582,12 +613,14 @@ class Agent:
             agent.run(port=9000)
         """
         from rich.console import Console
+        from rich.markup import escape
         from rich.panel import Panel
 
         console = Console()
 
         # Build components
         display_host = _display_host(host)
+        auth_status = self._startup_auth(host, port)
 
         # Build display info
         skills_list = "\n".join(
@@ -605,8 +638,6 @@ class Agent:
             features.append(f"{len(self._middleware._middlewares)} middleware")
         if self._has_streaming:
             features.append("streaming")
-        if self.auth:
-            features.append("auth")
         if self._task_store:
             features.append("task-tracking")
 
@@ -617,9 +648,11 @@ class Agent:
                 f"[bold green]{self.name}[/] v{self.version}\n\n"
                 f"[dim]{self.description}[/]\n\n"
                 f"[bold]Skills:[/]\n{skills_list}{features_str}\n\n"
+                f"[bold]Bind:[/] {escape(_authority_host(host))}:{port}\n"
+                f"[bold]Authentication:[/] {auth_status}\n"
                 f"[bold]Endpoints:[/]\n"
-                f"  • Agent Card: http://{display_host}:{port}/.well-known/agent-card.json\n"
-                f"  • API: http://{display_host}:{port}/",
+                f"  • Agent Card: http://{escape(display_host)}:{port}/.well-known/agent-card.json\n"
+                f"  • API: http://{escape(display_host)}:{port}/",
                 title="🚀 A2A Lite Agent Started",
                 border_style="green",
             )
@@ -792,7 +825,7 @@ class Agent:
         """Get the Starlette application without running it."""
         return self._build_app()
 
-    def build_grpc_server(self, host: str = "0.0.0.0", port: int = 50051):
+    def build_grpc_server(self, host: str = "127.0.0.1", port: int = 50051):
         """Build a configured (not yet started) grpc.aio server. EXPERIMENTAL.
 
         Uses the same skill executor and task store wiring as the HTTP app.
@@ -802,8 +835,8 @@ class Agent:
         Requires the optional grpc extra: pip install a2a-lite[grpc]
 
         Args:
-            host: Bind address for the gRPC server.
-            port: Port for the gRPC server.
+            host: Bind address for the gRPC server. Defaults to loopback.
+            port: Port for the gRPC server. Use 0 to let gRPC choose a port.
 
         Returns:
             A managed server exposing the grpc.aio.Server API. Await
@@ -840,12 +873,16 @@ class Agent:
         a2a_pb2_grpc.add_A2AServiceServicer_to_server(
             GrpcHandler(request_handler, context_builder=AuthenticatedGrpcContextBuilder()), server
         )
-        server.add_insecure_port(f"{_authority_host(host)}:{port}")
+        bind_host = _authority_host(host)
+        bound_port = server.add_insecure_port(f"{bind_host}:{port}")
+        agent_card.supported_interfaces[0].url = f"{display_host}:{bound_port}"
+        auth_status = self._startup_auth(host, bound_port)
+        logger.info("gRPC bind: %s:%d | Authentication: %s", bind_host, bound_port, auth_status)
         return ManagedGrpcServer(server, request_handler)
 
     def run_grpc(  # pragma: no cover
         self,
-        host: str = "0.0.0.0",
+        host: str = "127.0.0.1",
         port: int = 50051,
     ) -> None:
         """Start an EXPERIMENTAL gRPC A2A server (blocking).
@@ -863,10 +900,7 @@ class Agent:
         With options:
             agent.run_grpc(port=50052)
         """
-        display_host = _display_host(host)
-
         logger.warning("gRPC transport is EXPERIMENTAL - expect rough edges")
-        logger.info("gRPC (experimental) server on %s:%d", display_host, port)
 
         async def _serve():
             # grpc.aio.server() binds to the running event loop at creation

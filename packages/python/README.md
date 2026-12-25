@@ -5,7 +5,7 @@
 
 **A2A Lite is an educational wrapper for learning A2A and building proofs of concept.** It provides a decorator-based API over the official A2A Python SDK. Use the official specification and SDK as the reference for protocol behavior and production integrations. [A2A specification](https://a2a-protocol.org/v1.0.1/specification/) · [Official Python SDK](https://github.com/a2aproject/a2a-python)
 
-> **A2A Lite 1.4.0** speaks A2A protocol 1.0. The package supports `a2a-sdk[http-server]>=1.2.2,<2` and locks SDK 1.4.1 for development.
+> **A2A Lite 1.4.1** speaks A2A protocol 1.0. The package supports `a2a-sdk[http-server]>=1.2.2,<2` and locks SDK 1.4.1 for development.
 >
 > - The Python client uses JSON-RPC. Discovery selects a compatible interface and retains its endpoint and tenant.
 > - The HTTP server publishes JSON-RPC and HTTP+JSON. Its card is at `/.well-known/agent-card.json`. Install `a2a-lite[grpc]` to run the separate experimental gRPC server.
@@ -22,6 +22,8 @@ async def greet(name: str) -> str:
 
 agent.run()
 ```
+
+By default, `Agent.run()` and `Router.run()` listen on `127.0.0.1:8787`. The learning profile accepts anonymous skill calls when you omit `auth=`. To serve other machines, configure authentication on each agent and explicitly choose a network bind address.
 
 ---
 
@@ -586,7 +588,7 @@ Agent(
 | `agent.get_app()` | Get the ASGI app (for custom deployment) |
 | `agent.build_agent_card(...)` | Build the v1.0 agent card (`grpc_url=` adds a GRPC interface) |
 | `agent.build_grpc_server(...)` | **Experimental** — build a managed gRPC server; await `start()` and `stop()` (`a2a-lite[grpc]`) |
-| `agent.run_grpc(port=50051)` | **Experimental** — run gRPC only (standalone; pair with `run()` for HTTP) |
+| `agent.run_grpc()` | **Experimental** — start the standalone gRPC server on `127.0.0.1:50051` by default |
 | `agent.delegate(...)` / `AgentNetwork` | Call remote agents over A2A |
 
 ### Skill Decorator

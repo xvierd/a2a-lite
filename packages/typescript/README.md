@@ -5,7 +5,7 @@
 
 **A2A Lite is an educational wrapper for learning A2A and building proofs of concept.** It provides a small API over the official TypeScript SDK. Use the official specification and SDK as the reference for protocol behavior and production integrations. [A2A specification](https://a2a-protocol.org/v1.0.1/specification/) · [Official TypeScript SDK](https://github.com/a2aproject/a2a-js)
 
-> **v1.4.0 — A2A Protocol v1.0.** Uses the official [`@a2a-js/sdk 1.3.0`](https://github.com/a2aproject/a2a-js/releases/tag/v1.3.0). The latest protocol specification is [v1.0.1](https://github.com/a2aproject/A2A/releases/tag/v1.0.1); the wire version remains `1.0`.
+> **v1.4.1 — A2A Protocol v1.0.** Uses the official [`@a2a-js/sdk 1.3.0`](https://github.com/a2aproject/a2a-js/releases/tag/v1.3.0). The latest protocol specification is [v1.0.1](https://github.com/a2aproject/A2A/releases/tag/v1.0.1); the wire version remains `1.0`.
 > - The server exposes JSON-RPC and REST (HTTP+JSON). The Lite client uses JSON-RPC. Both support SSE. The discovery card lives at `/.well-known/agent-card.json`.
 > - **gRPC:** not implemented in TypeScript yet (Python has experimental `run_grpc`; see root Feature Matrix).
 > - Requires **Node.js >= 20**. For CommonJS use Node 20.19.6 or a current Node 22 or 24 release. Older Node 20.11.1 can load the ESM entry but fails loading the SDK’s CommonJS dependency on `jose`.
@@ -425,13 +425,15 @@ const agent = new Agent({
 
 ```typescript
 const runtime = await agent.run({
-  host: '0.0.0.0',          // Default
+  host: '127.0.0.1',        // Default
   port: 8787,               // Default
 });
 
 // In the host application's shutdown path:
 await runtime.stop();
 ```
+
+`Agent.start()`, `Agent.run()` and `Router.run()` listen on loopback by default. To accept connections from other machines, set the host explicitly and configure authentication on each reachable agent. The learning profile accepts anonymous skill calls when you omit `auth`.
 
 ---
 

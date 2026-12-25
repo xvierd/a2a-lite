@@ -33,7 +33,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import BaseRoute, Route
 from starlette.types import Receive, Scope, Send
 
-from .agent import Agent, _display_host
+from .agent import Agent, _authority_host, _display_host
 
 
 def _base_url(host: str, port: int) -> str:
@@ -239,9 +239,10 @@ class Router:
 
         return Starlette(routes=routes, lifespan=lifespan)
 
-    def run(self, host: str = "0.0.0.0", port: int = 8787, log_level: str = "info") -> None:
-        """Start the router server with all mounted agents."""
-        print(f"Starting A2A Lite Router on {_base_url(host, port)}")
+    def run(self, host: str = "127.0.0.1", port: int = 8787, log_level: str = "info") -> None:
+        """Start the HTTP server for all mounted agents on loopback by default."""
+        print(f"Starting A2A Lite Router\nBind: {_authority_host(host)}:{port}")
         for prefix, agent in self._mounts:
-            print(f"  {prefix} -> {agent.name} ({len(agent._skills)} skills)")
+            auth_status = agent._startup_auth(host, port, prefix)
+            print(f"  {prefix} -> {agent.name} ({len(agent._skills)} skills) | Authentication: {auth_status}")
         uvicorn.run(self.build_app(host, port), host=host, port=port, log_level=log_level)

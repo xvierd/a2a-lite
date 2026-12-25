@@ -13,7 +13,7 @@ Usage:
     pip install -r requirements.txt
     python main.py
 
-The server will start on http://localhost:8788
+The server will start on http://127.0.0.1:8788
 """
 
 import asyncio
@@ -51,7 +51,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-AGENT_URL = "http://localhost:8788/"
+HOST = "127.0.0.1"
+PORT = int(os.getenv("PORT", "8788"))
+AGENT_URL = f"http://{HOST}:{PORT}/"
 
 
 # =============================================================================
@@ -278,20 +280,19 @@ def main():
     print(f"Version: {AGENT_CARD.version}")
     print(f"Skills: {[s.id for s in AGENT_CARD.skills]}")
     print("-" * 70)
-    print("Starting server on http://localhost:8788")
-    print("Agent Card: http://localhost:8788/.well-known/agent-card.json")
+    print(f"Starting server on {AGENT_URL}")
+    print(f"Agent Card: {AGENT_URL}.well-known/agent-card.json")
     print("=" * 70)
     print()
     print("Example usage:")
-    print('  curl -X POST http://localhost:8788/ \\')
+    print(f'  curl -X POST {AGENT_URL} \\')
     print('    -H "Content-Type: application/json" \\')
     print('    -H "A2A-Version: 1.0" \\')
     print('    -d \'{"jsonrpc": "2.0", "method": "SendMessage", "id": "1", "params": {"message": {"role": "ROLE_USER", "messageId": "msg-1", "parts": [{"text": "{\\"skill\\": \\"add\\", \\"params\\": {\\"a\\": 10, \\"b\\": 5}}"}]}}}\'')
     print()
 
     app = create_app()
-    port = int(os.getenv("PORT", "8788"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=HOST, port=PORT)
 
 
 if __name__ == "__main__":

@@ -44,6 +44,10 @@ export class NoAuth implements AuthProvider {
   }
 }
 
+export function allowsAnonymous(provider: AuthProvider): boolean {
+  return provider instanceof NoAuth || provider.getScheme().anonymous === true;
+}
+
 /**
  * API Key authentication.
  *
@@ -228,9 +232,7 @@ export class CompositeAuth implements AuthProvider {
 
   getScheme(): Record<string, unknown> {
     return {
-      anonymous: this.providers.some(
-        (provider) => provider instanceof NoAuth || provider.getScheme().anonymous === true,
-      ),
+      anonymous: this.providers.some(allowsAnonymous),
       oneOf: this.providers.map((p) => p.getScheme()),
     };
   }

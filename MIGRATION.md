@@ -1,5 +1,11 @@
 # Migrating A2A Lite (A2A Protocol v1.0)
 
+## 1.4.0 → 1.4.1
+
+Python and TypeScript HTTP agents and routers now listen on `127.0.0.1` by default. This includes TypeScript's managed `Agent.start()` and the Python `a2a-lite serve` command. The Python gRPC entry points `build_grpc_server()` and `run_grpc()` also use loopback, on port 50051.
+
+If other machines need to connect, choose a network bind address explicitly and configure authentication for each reachable agent. In Python, pass `host=` to the server entry point. In TypeScript, pass `{ host }` to `start()` or `run()`. For an existing Python Docker deployment, pass `--host 0.0.0.0` to `a2a-lite serve` inside the container. To limit the published port to the Docker host, use `127.0.0.1:8787:8787` in Compose.
+
 ## 1.3.x → 1.4.0
 
 The wire version stays at `1.0`. The Python lock uses [a2a-sdk 1.4.1](https://github.com/a2aproject/a2a-python/releases/tag/v1.4.1) and CI retains 1.2.2 and 1.3.1. TypeScript uses [@a2a-js/sdk 1.3.0](https://github.com/a2aproject/a2a-js/releases/tag/v1.3.0). The [upstream build check](tests/upstream-js/README.md) exercises the development SDK separately.

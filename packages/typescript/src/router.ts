@@ -23,13 +23,7 @@ import { SecurityScheme, type AgentCard } from '@a2a-js/sdk';
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from 'express';
 import type { IncomingMessage } from 'node:http';
 import type { Agent } from './agent.js';
-import { RuntimeControl, startRuntime, type AgentRuntime } from './runtime.js';
-
-function baseUrl(host: string, port: number): string {
-  if (host === '0.0.0.0' || host === '::' || host === '[::]') host = 'localhost';
-  else if (host.includes(':') && !host.startsWith('[')) host = `[${host}]`;
-  return `http://${host}:${port}`;
-}
+import { baseUrl, RuntimeControl, startRuntime, type AgentRuntime } from './runtime.js';
 
 type Target = { app: Express; name: string; limit: number };
 
@@ -261,26 +255,18 @@ export class Router {
 
   /** Start one managed listener. The host owns process signals and calls runtime.stop(). */
   async run(options: { host?: string; port?: number; logLevel?: string } = {}): Promise<AgentRuntime> {
-    const { host = '0.0.0.0', port = 8787 } = options;
+    const { host = '127.0.0.1', port = 8787 } = options;
     if (this.active) throw new Error('Router already started');
     this.active = true;
     try {
+      const agents = this.mounts.map(([path, agent]) => ({ path, auth: agent['auth'] }));
       const app = this.buildApp(host, port);
       await app.locals.a2aStart();
-      const runtime = await startRuntime(app, host, port, app.locals.a2aControl, app.locals.a2aClose);
+      const runtime = await startRuntime(app, host, port, app.locals.a2aControl, app.locals.a2aClose, 'Router', agents);
       runtime.closed.then(() => {
         this.active = false;
       });
-      const url = baseUrl(host, port || Number(new URL(runtime.url).port));
-      console.log(`A2A Lite Router → ${url}`);
-      return {
-        url,
-        closed: runtime.closed,
-        stop: () => runtime.stop(),
-        get stats() {
-          return runtime.stats;
-        },
-      };
+      return runtime;
     } catch (error) {
       this.active = false;
       throw error;

@@ -52,7 +52,7 @@ finally:
     await runtime.stop()
 ```
 
-The returned `ManagedRuntime` owns HTTP, SDK tasks/subscribers, callback clients, database pools and workers. Startup/shutdown hooks run on the same event loop. An embedded runtime does not register process signal handlers. `agent.run()` remains the blocking CLI entry point. `build_grpc_server()` returns the equivalent managed experimental gRPC server; await `start()` and `stop()`.
+The returned `ManagedRuntime` owns HTTP, SDK tasks/subscribers, callback clients, database pools and workers. Startup/shutdown hooks run on the same event loop. An embedded runtime does not register process signal handlers. `agent.run()` remains the blocking CLI entry point. For experimental gRPC, both `build_grpc_server()` and `run_grpc()` bind to `127.0.0.1:50051` by default. Choose an explicit host and configure authentication for network access. When using the managed server returned by `build_grpc_server()`, await `start()` and `stop()`.
 
 `GET /health/live` returns a minimal live flag. `/health/ready` is 503 before startup, while draining or when schema/storage checks fail. Statistics expose counts, never credentials or message payloads. Admission covers the entire execution lifetime, including work continuing after `returnImmediately`; active stream subscriptions have a separate limit.
 

@@ -1,6 +1,6 @@
 # Publishing A2A Lite
 
-The 1.4.0 candidate targets PyPI and npm. The A2A wire version remains `1.0`. [Local qualification](../tests/evidence/2026-12-13-1.4.0/README.md) · [Migration notes](../MIGRATION.md)
+Python and TypeScript releases target PyPI and npm. The A2A wire version remains `1.0`. [Migration notes](../MIGRATION.md)
 
 ## Validate a release candidate
 
